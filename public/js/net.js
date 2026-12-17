@@ -8,7 +8,7 @@
 (function(){
   const CFG=window.CANDIDATES_CONFIG||{};
   const qs=new URLSearchParams(location.search);
-  const CID_KEY='candidates-client-id',SESS_KEY='candidates-online-session';
+  const CID_KEY='candidates-client-id',SESS_KEY='candidates-online-session',ROOMS_KEY='candidates-online-rooms';
 
   const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});
   const mode=(qs.get('net')==='local'||CFG.forceLocal)?'local':(CFG.supabaseUrl&&CFG.supabaseAnonKey&&window.supabase?'supabase':null);
@@ -43,7 +43,7 @@
     const view=(r,cid)=>{const you=r.seats.findIndex(s=>s.id===cid);const host_seat=r.seats.findIndex(s=>s.id===r.host_id);return{code:r.code,status:r.status,you,host_seat,is_host:r.host_id===cid,seats:r.seats.map(s=>({name:s.name})),seat_ids:r.host_id===cid?r.seats.map(s=>s.id):null,state:r.state,state_seq:r.state_seq}};
     const fns={
       create_room({p_client,p_name}){let code;do{code=Array.from({length:5},()=>AL[Math.floor(Math.random()*AL.length)]).join('')}while(get(code));const r={code,host_id:p_client,seats:[{id:p_client,name:p_name}],status:'lobby',state:null,state_seq:0};put(code,r);return view(r,p_client)},
-      join_room({p_code,p_client,p_name}){const r=get(p_code);if(!r)throw new Error('Stanza non trovata');const i=r.seats.findIndex(s=>s.id===p_client);if(i>=0){if(p_name)r.seats[i].name=p_name;put(p_code,r);return view(r,p_client)}if(r.status!=='lobby')throw new Error('La partita è già iniziata');if(r.seats.length>=4)throw new Error('La stanza è piena (4 giocatori)');r.seats.push({id:p_client,name:p_name});put(p_code,r);return view(r,p_client)},
+      join_room({p_code,p_client,p_name}){const r=get(p_code);if(!r)throw new Error('Stanza non trovata');const i=r.seats.findIndex(s=>s.id===p_client);if(i>=0){if(p_name)r.seats[i].name=p_name;put(p_code,r);return view(r,p_client)}if(r.status!=='lobby'){const j=r.seats.findIndex(s=>s.name.toLowerCase()===String(p_name||'').trim().toLowerCase());if(j>=0){if(r.seats[j].id===r.host_id)r.host_id=p_client;r.seats[j].id=p_client;put(p_code,r);return view(r,p_client)}throw new Error('La partita è già iniziata. Per riprenderla usa lo stesso nome con cui giocavi ('+r.seats.map(s=>s.name).join(', ')+').')}if(r.seats.length>=4)throw new Error('La stanza è piena (4 giocatori)');r.seats.push({id:p_client,name:p_name});put(p_code,r);return view(r,p_client)},
       get_room({p_code,p_client}){const r=get(p_code);if(!r)throw new Error('Stanza non trovata');if(!r.seats.some(s=>s.id===p_client))throw new Error('Non fai parte di questa stanza');return view(r,p_client)},
       leave_room({p_code,p_client}){const r=get(p_code);if(!r)return true;if(r.status!=='lobby')return false;if(r.host_id===p_client){localStorage.removeItem(dbk(p_code));return true}r.seats=r.seats.filter(s=>s.id!==p_client);put(p_code,r);return true},
       save_state({p_code,p_client,p_state,p_status,p_seq}){const r=get(p_code);if(!r||r.host_id!==p_client)throw new Error('Solo l’host può salvare');if(p_seq<r.state_seq)return false;r.state=p_state;r.status=p_status;r.state_seq=p_seq;put(p_code,r);return true},
@@ -73,6 +73,10 @@
     channel:(code,me,h)=>backend.channel(code,me,h),
     saveSession:s=>{try{s?idStore().setItem(SESS_KEY,JSON.stringify(s)):idStore().removeItem(SESS_KEY)}catch(e){}},
     loadSession:()=>{try{return JSON.parse(idStore().getItem(SESS_KEY))}catch(e){return null}},
+    // elenco delle partite online di questo dispositivo, per riprenderle in seguito
+    rooms:()=>{try{return JSON.parse(localStorage.getItem(ROOMS_KEY+(mode==='local'?'-local':'')))||[]}catch(e){return[]}},
+    saveRoom:o=>{try{const k=ROOMS_KEY+(mode==='local'?'-local':'');let l=JSON.parse(localStorage.getItem(k))||[];const old=l.find(x=>x.code===o.code)||{};l=l.filter(x=>x.code!==o.code);l.unshift(Object.assign(old,o,{at:Date.now()}));localStorage.setItem(k,JSON.stringify(l.slice(0,20)))}catch(e){}},
+    forgetRoom:c=>{try{const k=ROOMS_KEY+(mode==='local'?'-local':'');localStorage.setItem(k,JSON.stringify((JSON.parse(localStorage.getItem(k))||[]).filter(x=>x.code!==c)))}catch(e){}},
     roomFromUrl:()=>(qs.get('room')||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5)||null
   };
 })();

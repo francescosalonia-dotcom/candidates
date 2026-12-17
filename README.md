@@ -36,6 +36,11 @@ Il motore del gioco è quello del prototipo: una sequenza di "prompt" asincroni 
 
 Il database non è mai accessibile direttamente dal browser: la tabella `rooms` ha RLS attiva senza policy e tutto passa da funzioni `security definer` (`create_room`, `join_room`, `get_room`, `leave_room`, `save_state`, `claim_host`) che controllano chi può fare cosa.
 
+### Salvare e riprendere le partite
+
+- **Online**: ogni checkpoint della partita è salvato nel database. Chi esce con *Esci* lascia la partita salvata; ogni dispositivo ricorda le proprie stanze in **"Partite online salvate"** nella schermata iniziale. Per riprendere basta premere *Riprendi*, oppure entrare con il codice della stanza **usando lo stesso nome** con cui si giocava: funziona anche da un dispositivo diverso. Il primo che rientra senza host vede *Prendi il controllo* e la partita riparte dall'ultimo salvataggio.
+- **Stesso schermo**: salvataggio automatico nel browser, con *Riprendi la partita salvata* all'avvio.
+
 ### Limiti noti (prototipo)
 
 - **Informazioni nascoste non blindate**: lo stato completo, mani comprese, viaggia verso tutti i dispositivi e viene nascosto solo dall'interfaccia. Chi apre gli strumenti per sviluppatori può sbirciare. Per blindarlo bisognerebbe spostare il motore in una Supabase Edge Function e inviare a ognuno solo la sua vista.
@@ -97,6 +102,10 @@ git push -u origin main
    ```sql
    select cron.schedule('candidates-cleanup', '17 4 * * *', $$select public.cleanup_rooms(14)$$);
    ```
+
+### 2-bis. Supabase dal marketplace di Vercel (alternativa al punto 2)
+
+Nel progetto Vercel: *Storage* (o *Integrations*) → *Supabase* → piano gratuito → collega al progetto. L'integrazione crea il database e imposta da sola `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` e `POSTGRES_URL_NON_POOLING`. Al deploy successivo `scripts/migrate.mjs` applica lo schema automaticamente (nel log: `migrate: applicato …`).
 
 ### 3. Vercel
 

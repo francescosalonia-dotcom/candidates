@@ -75,7 +75,7 @@ const playUntil = async (pred, max) => {
   for (let i = 0; i < max; i++) {
     const s = await step();
     if (s) { moves++; idle = 0; } else if (++idle > 80) return false;
-    await B.waitForTimeout(s ? 30 : 100);
+    await new Promise((r) => setTimeout(r, s ? 30 : 100));
     if (await pred()) return true;
   }
   return false;
@@ -100,6 +100,32 @@ await B.waitForTimeout(500);
 const [tb, tc] = [await stateOf(B), await stateOf(C)];
 if (tb.first !== tc.first) await fail('dopo il subentro la cronaca non è allineata');
 console.log(`dopo il subentro: ${moves} mosse totali, round ${tb.round}, cronaca allineata`);
+// Salva e riprendi: tutti chiudono, poi si rientra da "dispositivi" nuovi usando codice + stesso nome
+const before = tb.first;
+await B.close(); await C.close(); pages.length = 0;
+await new Promise((r) => setTimeout(r, 1500));
+const B2 = await open('Bo-2', `${BASE}/?net=local&room=${code}`);
+await B2.fill('#onName', 'bo'); await B2.click('#onJoin');
+await B2.waitForSelector('.board', { timeout: 8000 });
+const C2 = await open('Cy-2', `${BASE}/?net=local`);
+await C2.click('#xOnline'); await C2.fill('#onName', 'Cy'); await C2.fill('#onCode', code); await C2.click('#onJoin');
+await C2.waitForSelector('.board', { timeout: 8000 });
+const D = await open('Ada-2', `${BASE}/?net=local`);
+await D.click('#xOnline'); await D.fill('#onName', 'Ada'); await D.fill('#onCode', code); await D.click('#onJoin');
+await D.waitForSelector('.board', { timeout: 8000 });
+await D.waitForTimeout(800);
+const [rb, rc, rd] = [await stateOf(B2), await stateOf(C2), await stateOf(D)];
+if (rb.first !== before && !rb.first) await fail('partita ripresa vuota');
+if (rb.first !== rc.first || rc.first !== rd.first) await fail('dopo la ripresa la cronaca non è allineata');
+if ((await meName(D)) !== 'Ada' || (await meName(C2)) !== 'Cy') await fail('posti non riassegnati correttamente alla ripresa');
+pages.push(B2, C2, D);
+const r1 = (await stateOf(B2)).round;
+if (!(await playUntil(async () => (await stateOf(C2)).round > r1, 1500))) await fail('la partita ripresa non avanza');
+console.log(`ripresa da nuovi dispositivi ok: round ${r1} → ${(await stateOf(C2)).round}`);
+// elenco "partite salvate" nella schermata iniziale
+const E = await open('home', `${BASE}/?net=local`);
+if (!(await E.$(`[data-sv="${code}"]`))) await fail('la stanza non compare tra le partite salvate');
+console.log('partita presente tra le salvate');
 if (errors.length) await fail('errori JS:\n' + errors.join('\n'));
 console.log('OK');
 await browser.close(); srv.kill();

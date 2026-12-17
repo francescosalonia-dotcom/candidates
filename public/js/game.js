@@ -559,12 +559,13 @@ function newGameDialog(){
     <label>Numero di giocatori</label><div class="seg">${[2,3,4].map(k=>`<button class="btn ${k===n?'go':''}" data-n="${k}" aria-pressed="${k===n}">${k} giocatori</button>`).join('')}</div>
     <div class="pnames">${Array.from({length:n},(_,i)=>`<div class="pnr" style="--pc:${pc(i)}"><span class="avt"></span><label for="pn${i}">${PCOL[i][0]}</label><input type="text" id="pn${i}" maxlength="20" value="${val(i)}"></div>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="hidOpt" ${(document.getElementById('hidOpt')||{checked:true}).checked?'checked':''}><span><b>Mani nascoste</b><small>Tra un giocatore e l’altro compare una schermata di passaggio con il riepilogo di cosa è successo.</small></span></label>
-    <div class="acts">${S?'<button class="btn ghost" id="xCancel">Annulla</button>':''}<button class="btn" id="xOnline">Gioca online…</button>${resumeOnlineBtn()}${canResume?'<button class="btn" id="xResume">Riprendi la partita salvata</button>':''}<button class="btn go big" id="xStart">Inizia la campagna</button></div></div></div>`;
+    ${savedHTML()}
+    <div class="acts">${S?'<button class="btn ghost" id="xCancel">Annulla</button>':''}<button class="btn" id="xOnline">Gioca online…</button>${canResume?'<button class="btn" id="xResume">Riprendi la partita salvata</button>':''}<button class="btn go big" id="xStart">Inizia la campagna</button></div></div></div>`;
     document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{n=+b.dataset.n;draw()});
     $('#xStart').onclick=()=>{const names=Array.from({length:n},(_,i)=>($('#pn'+i).value.trim()||'Giocatore '+(i+1)).slice(0,20));const hid=$('#hidOpt').checked;closeX();P=null;newGame(names,hid);checkpoint();mainLoop()};
     if(S)$('#xCancel').onclick=closeX;
     $('#xOnline').onclick=()=>onlineDialog();
-    if($('#xRejoin'))$('#xRejoin').onclick=()=>{const ss=ONL.loadSession();const u=new URL(location.href);u.searchParams.set('room',ss.code);history.replaceState(null,'',u);netBoot()};
+    bindSaved(draw);
     if(canResume)$('#xResume').onclick=()=>{closeX();resume(saved)};
   };draw();
 }
@@ -605,7 +606,7 @@ function netSync(){
   const pOut=P?{seq:P.seq,who:P.who,text:P.text,keys:P.keys,buttons:P.buttons,sel:P.sel,modal:P.modal,ov:P.ov,preview:P.preview,collect:P.collect,turn:P.turn,final:P.final}:null;
   netSend({t:'sync',seq:++NET.seq,S:sOut,P:pOut,a:acting,h:NET.hostSeat,cp:cur===stable,fx:NET.fx.splice(0)});
 }
-function netCheckpoint(){NET.dirty=true;clearTimeout(NET.saveT);NET.saveT=setTimeout(netFlushSave,600)}
+function netCheckpoint(){netMeta();NET.dirty=true;clearTimeout(NET.saveT);NET.saveT=setTimeout(netFlushSave,600)}
 function netFlushSave(){
   clearTimeout(NET.saveT);if(!NET.dirty||!NET.host||!stable)return;NET.dirty=false;
   ONL.rpc('save_state',{p_code:NET.code,p_client:NET.me,p_state:JSON.parse(stable),p_status:S&&S.phase==='over'?'over':'playing',p_seq:++NET.cpSeq}).catch(e=>{console.warn('save_state',e);NET.dirty=true});
@@ -624,6 +625,7 @@ function netOnMessage(m){
     if(m.P){P=Object.assign({},m.P);P.ks=new Set(P.keys);const ps=P.seq;P.res=k=>{netSend({t:'ans',from:NET.me,ps,k});render()};P.rej=()=>{netSend({t:'ans',from:NET.me,ps,k:'cancel'});render()}}else P=null;
     (m.fx||[]).forEach(k=>fx.set(k,performance.now()));
     if(NET.screen){NET.screen=null;closeX()}
+    netMeta();
     render();return;
   }
   if(m.t==='flash'){if(!NET.host)flash(m.x,true);return}
@@ -663,14 +665,14 @@ function netConnect(name){
 }
 async function netEnter(v,name){
   NET.on=true;NET.code=v.code;NET.me=ONL.clientId();netApplyRoom(v);
-  ONL.saveSession({code:v.code,name});
+  ONL.saveSession({code:v.code,name});ONL.saveRoom({code:v.code,name,status:v.status});
   const u=new URL(location.href);u.searchParams.set('room',v.code);history.replaceState(null,'',u);
   netConnect(name);
   if(v.status==='lobby'){NET.screen='lobby';lobbyDialog();setTimeout(()=>netSend({t:'lobby'}),400);return}
   if(NET.host&&v.state){NET.screen=null;closeX();netResumeAsHost(JSON.stringify(v.state));return}
   NET.screen='wait';netWaitScreen();
 }
-function netResumeAsHost(json){S=JSON.parse(json);P=null;undo=[];acting=false;NET.seq=Math.max(NET.seq,NET.lastSeq)+1;checkpoint();mainLoop()}
+function netResumeAsHost(json){netSend({t:'host',id:NET.me,seat:NET.seat});S=JSON.parse(json);P=null;undo=[];acting=false;NET.seq=Math.max(NET.seq,NET.lastSeq)+1;checkpoint();mainLoop()}
 function shareLink(){const u=new URL(location.href.split(/[?#]/)[0]);u.searchParams.set('room',NET.code);if(ONL.mode==='local')u.searchParams.set('net','local');return u.toString()}
 
 /* ---------- schermate ---------- */
@@ -745,7 +747,9 @@ async function netTakeover(){
   }catch(e){flash(e.message)}
 }
 async function netLeave(silent){
-  if(!silent&&!confirm('Uscire dalla stanza online?'))return;
+  const inLobby=NET.screen==='lobby';
+  if(!silent&&!confirm(inLobby?'Uscire dalla sala d’attesa?':`Uscire dalla partita? Resta salvata: potrete riprenderla da “Partite online salvate” oppure entrando nella stanza ${NET.code} con lo stesso nome.`))return;
+  if(inLobby||silent)ONL.forgetRoom(NET.code);
   if(NET.host)netFlushSave();
   try{if(NET.screen==='lobby')await ONL.rpc('leave_room',{p_code:NET.code,p_client:NET.me});netSend({t:'lobby'})}catch(e){}
   if(NET.ch)NET.ch.close();ONL.saveSession(null);
@@ -765,7 +769,16 @@ function netBoot(){
   if(code){onlineDialog(code);return true}
   return false;
 }
-function resumeOnlineBtn(){const s=ONL&&ONL.available&&ONL.loadSession();return s?`<button class="btn" id="xRejoin">Rientra nella stanza ${esc(s.code)}</button>`:''}
+function savedHTML(){
+  const l=ONL&&ONL.available?ONL.rooms():[];if(!l.length)return'';
+  const when=t=>new Date(t).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  return `<div class="saved"><label>Partite online salvate su questo dispositivo</label>${l.map(r=>`<div class="svr"><div><b>Stanza ${esc(r.code)}</b> <small>· ${esc(r.name)}${r.phase==='over'?' · conclusa':r.round?` · round ${r.round} di ${ROUNDS}`:r.status==='lobby'?' · sala d’attesa':''}</small><small class="svp">${r.players?esc(r.players.join(', ')):''}${r.at?' · '+when(r.at):''}</small></div><button class="btn sm go" data-sv="${esc(r.code)}">Riprendi</button><button class="btn sm ghost" data-svx="${esc(r.code)}" title="Dimentica" aria-label="Dimentica la stanza ${esc(r.code)}">×</button></div>`).join('')}</div>`;
+}
+function bindSaved(redraw){
+  document.querySelectorAll('[data-sv]').forEach(b=>b.onclick=()=>{const r=ONL.rooms().find(x=>x.code===b.dataset.sv);if(!r)return;ONL.saveSession({code:r.code,name:r.name});const u=new URL(location.href);u.searchParams.set('room',r.code);history.replaceState(null,'',u);netBoot()});
+  document.querySelectorAll('[data-svx]').forEach(b=>b.onclick=()=>{ONL.forgetRoom(b.dataset.svx);redraw()});
+}
+function netMeta(){if(!S||!NET.code)return;const k=S.round+'|'+S.phase;if(NET.metaK===k)return;NET.metaK=k;ONL.saveRoom({code:NET.code,round:S.round,phase:S.phase,status:S.phase==='over'?'over':'playing',players:S.players.map(p=>p.name)})}
 
 window.claude?.hot?.snapshot?.(()=>stable?{s:stable}:{});
 const start=d=>{if(d&&d.s)resume(d.s);else{render();netBoot()||newGameDialog()}};

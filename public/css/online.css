@@ -32,3 +32,8 @@ header{padding-top:max(10px,env(safe-area-inset-top))}
   .room{min-height:34px;padding:4px 8px}
   .rcode .ra{margin-left:0}
 }
+.saved{margin-top:16px}
+.saved label{display:block;margin:0 0 6px;font-weight:700}
+.svr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--cell);margin-top:6px}
+.svr small{display:block}
+.svr .svp{opacity:.8}

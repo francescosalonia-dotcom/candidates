@@ -106,7 +106,23 @@ begin
     return public.candidates_room_view(v_room, p_client);
   end if;
 
-  if v_room.status <> 'lobby' then raise exception 'La partita è già iniziata'; end if;
+  if v_room.status <> 'lobby' then
+    -- ripresa da un altro dispositivo: si rientra al proprio posto usando lo stesso nome
+    if v_name <> '' and exists (select 1 from jsonb_array_elements(v_room.seats) s where lower(s->>'name') = lower(v_name)) then
+      update public.rooms
+         set host_id = case when exists (select 1 from jsonb_array_elements(v_room.seats) s
+                                          where lower(s->>'name') = lower(v_name) and (s->>'id')::uuid = v_room.host_id)
+                            then p_client else host_id end,
+             seats = (select jsonb_agg(case when lower(s->>'name') = lower(v_name) then jsonb_set(s, '{id}', to_jsonb(p_client::text)) else s end order by ord)
+                        from jsonb_array_elements(v_room.seats) with ordinality as e(s, ord)),
+             updated_at = now()
+       where code = v_room.code
+      returning * into v_room;
+      return public.candidates_room_view(v_room, p_client);
+    end if;
+    raise exception 'La partita è già iniziata. Per riprenderla usa lo stesso nome con cui giocavi (%).',
+      (select string_agg(s->>'name', ', ' order by ord) from jsonb_array_elements(v_room.seats) with ordinality as e(s, ord));
+  end if;
   if jsonb_array_length(v_room.seats) >= 4 then raise exception 'La stanza è piena (4 giocatori)'; end if;
   if v_name = '' then raise exception 'Nome mancante'; end if;
 
