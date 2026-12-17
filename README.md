@@ -1,5 +1,7 @@
 # Candidates
 
+**Gioca: https://candidates-brown.vercel.app**
+
 Gioco da tavolo digitale sulle elezioni, per 2–4 giocatori, come web app installabile (PWA):
 
 - **Stesso schermo**: come il prototipo originale, con schermata di passaggio tra i giocatori. Funziona anche offline e senza backend.
@@ -76,7 +78,9 @@ npm test
 
 ## Pubblicazione
 
-Nulla è stato ancora pubblicato: il repository è solo locale. Passi da fare quando gli account giusti (personali, **non FAIRFLAI**) sono collegati.
+Pubblicato su Vercel (progetto `candidates`, team personale) con Supabase dal marketplace di Vercel: ogni push su `main` ripubblica il sito e applica lo schema. I passi qui sotto servono per rifare l'installazione da zero.
+
+Test della versione pubblicata (4 dispositivi, partita online, salva ed esci, ripresa): `node tests/live.mjs`.
 
 ### 1. GitHub
 
