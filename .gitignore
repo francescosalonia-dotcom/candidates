@@ -1,0 +1,9 @@
+node_modules/
+public/config.js
+public/vendor/
+.env
+.env.local
+.vercel
+test-results/
+*.log
+.DS_Store

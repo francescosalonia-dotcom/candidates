@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Candidates</title>
+<meta name="description" content="Gioco da tavolo digitale sulle elezioni per 2-4 giocatori: sullo stesso schermo o online, ognuno dal proprio dispositivo.">
+<meta name="theme-color" content="#1d2944">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Candidates">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Archivo+Narrow:wght@500;700&display=swap">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/css/online.css">
+</head>
+<body>
+<div id="app"><header><h1>Candidates</h1></header><p style="padding:16px">Caricamento…</p></div>
+<div id="bar"></div>
+<div id="ov"></div>
+<div id="xo"></div>
+<script src="/config.js"></script>
+<script src="/vendor/supabase.js"></script>
+<script src="/js/net.js"></script>
+<script src="/js/game.js"></script>
+<script>
+if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
+</script>
+</body>
+</html>
