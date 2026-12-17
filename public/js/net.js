@@ -11,7 +11,7 @@
   const CID_KEY='candidates-client-id',SESS_KEY='candidates-online-session';
 
   const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});
-  const mode=qs.get('net')==='local'?'local':(CFG.supabaseUrl&&CFG.supabaseAnonKey&&window.supabase?'supabase':null);
+  const mode=(qs.get('net')==='local'||CFG.forceLocal)?'local':(CFG.supabaseUrl&&CFG.supabaseAnonKey&&window.supabase?'supabase':null);
   // in modalità locale ogni scheda è un "dispositivo" diverso: identità per scheda
   const idStore=()=>{try{return mode==='local'?sessionStorage:localStorage}catch(e){return null}};
   function clientId(){const st=idStore();let id=null;try{id=st.getItem(CID_KEY)}catch(e){}if(!id){id=uuid();try{st.setItem(CID_KEY,id)}catch(e){}}return id}

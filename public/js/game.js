@@ -671,7 +671,7 @@ async function netEnter(v,name){
   NET.screen='wait';netWaitScreen();
 }
 function netResumeAsHost(json){S=JSON.parse(json);P=null;undo=[];acting=false;NET.seq=Math.max(NET.seq,NET.lastSeq)+1;checkpoint();mainLoop()}
-function shareLink(){const u=new URL(location.origin+location.pathname);u.searchParams.set('room',NET.code);if(ONL.mode==='local')u.searchParams.set('net','local');return u.toString()}
+function shareLink(){const u=new URL(location.href.split(/[?#]/)[0]);u.searchParams.set('room',NET.code);if(ONL.mode==='local')u.searchParams.set('net','local');return u.toString()}
 
 /* ---------- schermate ---------- */
 function onlineDialog(prefill){

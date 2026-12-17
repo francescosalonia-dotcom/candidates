@@ -55,6 +55,14 @@ npm run dev
 - `http://localhost:5173/`: stesso schermo, e online se in `.env.local` ci sono le chiavi Supabase (vedi `.env.example`).
 - `http://localhost:5173/?net=local`: **online simulato senza Supabase**. Ogni scheda dello stesso browser fa da dispositivo separato: crea la stanza in una scheda e apri il link della stanza in un'altra.
 
+File unico da aprire nel browser, senza server (stesso schermo + online simulato tra schede):
+
+```bash
+node scripts/bundle.mjs
+```
+
+Genera `dist/candidates-prova.html`.
+
 Test automatico (3 dispositivi simulati, mosse casuali, subentro dell'host). Richiede Playwright con Chromium (`npm i -D playwright` e poi `npx playwright install chromium`):
 
 ```bash
