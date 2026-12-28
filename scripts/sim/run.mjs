@@ -1,0 +1,46 @@
+// Simula partite tra bot e stampa le misure di bilanciamento.
+// Uso: npm run sim -- --games 1000 --players 2,3,4 [--seed 1] [--file percorso/game.js] [--json]
+// Con --file si misurano altre regole sugli stessi semi, per confrontare prima e dopo.
+import { parseArgs } from 'node:util';
+import { loadEngine, rng, GAME } from './engine.mjs';
+import { makeBot } from './bot.mjs';
+
+const { values: o } = parseArgs({ options: {
+  games: { type: 'string', default: '300' }, players: { type: 'string', default: '2,3,4' },
+  seed: { type: 'string', default: '1' }, file: { type: 'string', default: GAME }, json: { type: 'boolean', default: false },
+} });
+const G = loadEngine(o.file), N = +o.games, out = [];
+
+for (const n of o.players.split(',').map(Number)) {
+  const wins = Array(n).fill(0), src = { local: 0, law: 0, aff: 0, eq: 0 };
+  let sel = 0, bought = 0, multi = 0, cands = 0, filled = 0, turns = 0, points = 0;
+  for (let g = 0; g < N; g++) {
+    const seed = (+o.seed * 1e6 + g) * 10 + n;
+    G.seed(rng(seed));
+    const bot = makeBot(G, rng(seed + 5e8));
+    let run = 0;
+    const close = () => { if (run) { bought += run; if (run > 1) multi++; } run = 0; };
+    G.onAsk((q) => {
+      const k = bot(q);
+      if (q.turn) { if (!k.startsWith('m:') && ['end', 'pass'].includes(k)) { close(); turns++; } else if (k === 'a:sel') sel++; }
+      if (/^Selezionare politici: clicca le carte/.test(q.text || '')) { if (k === 'ok') run = q.sel.length; }
+      else if (k.startsWith('m:') && (q.turn || /^Selezionare/.test(q.text || ''))) run++;
+      return k;
+    });
+    G.newGame(Array.from({ length: n }, (_, i) => 'P' + (i + 1)), false);
+    const first = [...G.S.order];
+    const S = await G.play(), r = G.scores();
+    const top = [...r].sort((a, b) => b.tot - a.tot || b.won - a.won), tied = top.filter((x) => x.tot === top[0].tot && x.won === top[0].won);
+    tied.forEach((x) => { wins[first.indexOf(x.i)] += 1 / tied.length; });
+    r.forEach((x) => { points += x.tot; for (const k in src) src[k] += x[k]; });
+    S.circs.forEach((c) => { cands += c.cands.length; if (c.cands.length > 1) filled++; });
+  }
+  const f = (x, d = 2) => +(x / N).toFixed(d), pc = (a, b) => +((100 * a) / b).toFixed(1);
+  out.push({ giocatori: n, partite: N,
+    'politici per azione di mercato': +(bought / sel).toFixed(2), 'azioni di mercato con più carte %': pc(multi, sel), 'azioni di mercato a testa': f(sel / n),
+    'candidati a fine partita': f(cands), 'circoscrizioni contese': f(filled), 'turni per partita': f(turns, 1),
+    'vittorie per ordine iniziale %': wins.map((w) => pc(w, N)).join(' / '),
+    'punti a testa': f(points / n), 'fonti (circ/legge/affil/equil) %': Object.values(src).map((v) => pc(v, points)).join(' / ') });
+}
+if (o.json) console.log(JSON.stringify(out));
+else for (const r of out) { console.log(''); for (const [k, v] of Object.entries(r)) console.log(`${k.padEnd(36)} ${v}`); }

@@ -22,7 +22,10 @@ supabase/migrations/    schema del database (tabella rooms + funzioni RPC)
 scripts/build.mjs       genera config.js dalle variabili d'ambiente e copia supabase-js
 scripts/serve.mjs       server statico per lo sviluppo
 scripts/icons.mjs       rigenera le icone PNG dall'SVG
+tests/rules.test.mjs    test delle regole sul motore, senza browser
+tests/market.mjs        acquisti nel mercato, online e sullo stesso schermo (Playwright)
 tests/e2e.mjs           test multi-dispositivo (Playwright, backend locale)
+scripts/sim/            simulatore: partite tra bot, ripetibili, per il bilanciamento
 original/               il prototipo hot-seat di partenza, invariato
 ```
 
@@ -74,6 +77,20 @@ Test automatico (3 dispositivi simulati, mosse casuali, subentro dell'host). Ric
 
 ```bash
 npm test
+```
+
+Con Chrome già installato si può evitare il download di Chromium: `PW_CHANNEL=chrome npm test`. I soli test delle regole non richiedono browser: `npm run test:rules`.
+
+### Simulazioni di bilanciamento
+
+```bash
+npm run sim -- --games 1000 --players 2,3,4 --seed 1
+```
+
+Le partite tra bot dipendono solo dal seme, quindi sono ripetibili. Per confrontare due versioni delle regole sugli stessi mazzi iniziali:
+
+```bash
+git show main:public/js/game.js > /tmp/prima.js && npm run sim -- --games 1000 --file /tmp/prima.js
 ```
 
 ## Pubblicazione

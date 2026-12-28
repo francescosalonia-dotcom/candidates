@@ -134,6 +134,8 @@ b.Y{background:var(--Y);color:#222}b.P{background:var(--P);color:#222}b.B{backgr
 .tag{font:700 13px 'Archivo Narrow',sans-serif;padding:1px 8px;border-radius:99px;background:var(--cell);color:var(--mut)}
 .tag.on{background:var(--acc);color:#fff}
 .mkt{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:7px}
+.pc.mkgone{display:grid;place-content:center;text-align:center;min-height:110px;border-style:dashed;opacity:.6;font-size:13px}
+.pc.mkgone small{display:block}
 .th{font:700 13px 'Archivo Narrow',sans-serif;color:var(--mut);margin:8px 0 5px}
 .tiles{display:grid;gap:5px}
 .tile{padding:6px 8px;border-radius:9px;background:var(--cell);font-size:13px;line-height:1.3}

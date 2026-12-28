@@ -1,7 +1,7 @@
 // Test end-to-end della modalità online con il backend locale (?net=local):
 // 3 "dispositivi" (schede) creano una stanza e giocano mosse casuali legali;
 // poi l'host chiude la scheda e un altro giocatore prende il controllo.
-// Uso: npm test   (richiede Playwright con Chromium)
+// Uso: npm test   (richiede Playwright con Chromium; PW_CHANNEL=chrome usa Chrome già installato)
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -12,7 +12,7 @@ await new Promise((r) => setTimeout(r, 600));
 let browser;
 const fail = async (m) => { console.error('FALLITO:', m); if (browser) await browser.close(); srv.kill(); process.exit(1); };
 const errors = [];
-browser = await chromium.launch();
+browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const open = async (label, url) => {
   const p = await ctx.newPage();
@@ -90,6 +90,7 @@ if (sa.first !== sb.first || sb.first !== sc.first) await fail(`cronaca non alli
 await A.close();
 pages.splice(0, 1);
 await B.waitForSelector('#bTake', { timeout: 15000 });
+await B.bringToFront();
 await B.click('#bTake');
 await B.waitForFunction(() => !document.querySelector('#bTake'), null, { timeout: 5000 });
 const r0 = (await stateOf(B)).round;
