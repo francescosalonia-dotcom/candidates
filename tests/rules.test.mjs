@@ -1,7 +1,8 @@
 // Regole di mercato e punteggio, provate sul motore vero senza browser. Uso: npm run test:rules
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadEngine, rng } from '../scripts/sim/engine.mjs';
+import { readFileSync } from 'node:fs';
+import { loadEngine, rng, GAME } from '../scripts/sim/engine.mjs';
 import { makeBot } from '../scripts/sim/bot.mjs';
 
 const G = loadEngine();
@@ -96,12 +97,14 @@ test('Rosa 2 e Nero 2 con mercato vuoto non bloccano il turno e non consumano il
 });
 
 test('i salvataggi precedenti proseguono con le regole nuove, quelli conclusi restano come sono', () => {
-  for (const v of [1, 2]) {
+  for (const v of [1, 2, 3]) {
     G.newGame(['Ada', 'Bo'], false);
     G.S.v = v; delete G.S.rank;
+    G.S.circs[1].cands = [{ pid: 0, c: 'POL-001', rev: false, used: false }];
     G.S.circs[0].closed = true; G.S.circs[0].res = { win: 1, pts: 3, axes: 3, notes: [] };
     G.upgradeRules();
-    assert.equal(G.S.v, 3);
+    assert.equal(G.S.v, 4);
+    assert.deepEqual(plain(G.S.circs[1].cands), [{ pid: 0, c: 'POL-001' }]);
     assert.deepEqual(plain(G.S.rank), plain(G.S.order).reverse());
     assert.equal(G.scores()[1].local, 3);
   }
@@ -118,7 +121,7 @@ test('i salvataggi precedenti proseguono con le regole nuove, quelli conclusi re
 function district(names, pref, cands, rank) {
   G.newGame(names, false);
   G.S.rank = rank; const c = G.S.circs[0]; c.v = pref;
-  c.cands = cands.map(([pid, v, e = ''], n) => { G.CARD['T' + n] = { id: 'T' + n, n: 'Prova ' + n, v, a: 'R', f: 'Mixed', e }; return { pid, c: 'T' + n, rev: false, used: false }; });
+  c.cands = cands.map(([pid, v, e = ''], n) => { G.CARD['T' + n] = { id: 'T' + n, n: 'Prova ' + n, v, a: 'R', f: 'Mixed', e }; return { pid, c: 'T' + n }; });
   return c;
 }
 const vote = (decl = null) => plain(G.resolveC(0, decl));
@@ -191,6 +194,93 @@ test('parità nel punteggio finale: circoscrizioni conquistate, poi forza', () =
   assert.equal(G.standings()[0].i, 1);
   c[1].res = { win: null, by: { 1: 1 }, notes: [] };
   assert.equal(G.standings()[0].i, 0);
+});
+
+// --- candidature palesi ed effetti al piazzamento ---
+const card = (e) => Object.values(G.CARD).find((c) => c.e === e && !c.id.startsWith('T')).id;
+const place = (e, more = [], setup = () => {}) => turn(['a:cand', (o) => o.keys[0], 'c:0', ...more, 'end'], (q) => { q.hand = [card(e)]; G.S.rank = [1, 0]; setup(q); });
+
+test('candidare è palese e attiva subito l’effetto', async () => {
+  let r = await place('M1', ['col:P']);
+  assert.equal(r.p.res.P, 1); assert.deepEqual(plain(r.S.circs[0].cands), [{ pid: 0, c: card('M1') }]);
+  assert.ok(r.S.log.some((l) => l.t.includes(G.CARD[card('M1')].n)));
+  r = await place('M2'); assert.deepEqual(plain(r.S.rank), [0, 1]);
+  r = await place('M3', ['l:G']); assert.equal(r.S.laws.G, 1);
+  await place('S3'); await place('S4');
+});
+
+test('Mandato popolare e Rete territoriale spostano un indicatore al piazzamento', async () => {
+  let r = await place('S1', [(o) => { assert.ok(o.keys.length && o.keys.every((k) => k.startsWith('st:0:'))); return o.keys[0]; }], () => { G.S.circs[0].v = [3, 3, 3]; });
+  assert.equal(total(r.p.res), 6);
+  r = await place('S2', [(o) => { assert.ok(o.keys.length && o.keys.every((k) => k.startsWith('st:1:'))); return o.keys[0]; }], () => { G.S.circs[1].v = [3, 3, 3]; });
+  assert.equal(total(r.p.res), 5);
+});
+
+test('chi è già primo prende 1 token invece di salire', async () => {
+  const { p, S } = await place('M2', ['col:B'], () => { G.S.rank = [0, 1]; });
+  assert.equal(p.res.B, 1); assert.deepEqual(plain(S.rank), [0, 1]);
+});
+
+test('salire di 1 supera solo chi sta subito sopra', async () => {
+  const { S } = await place('M2', [], () => { G.S.players.push({ ...plain(G.S.players[1]), name: 'Cy' }); G.S.rank = [2, 1, 0]; });
+  assert.deepEqual(plain(S.rank), [2, 0, 1]);
+});
+
+const pink = (q) => { q.tr.P = 3; q.hand = []; G.S.rank = [1, 0]; G.S.circs[0].cands = [{ pid: 0, c: card('M2') }]; };
+test('Rosa 3: sali di 1 oppure sposta, senza riattivare l’effetto', async () => {
+  let r = await turn(['a:P3', 'up', 'end'], pink);
+  assert.deepEqual(plain(r.S.rank), [0, 1]); assert.equal(r.p.spent.P, 3);
+  r = await turn(['a:P3', 'k:0:' + card('M2'), 'c:3', 'end'], pink);
+  assert.deepEqual(plain(r.S.rank), [1, 0]); assert.equal(r.S.circs[0].cands.length, 0); assert.equal(r.S.circs[3].cands[0].c, card('M2'));
+  // scambio tra due propri candidati
+  r = await turn(['a:P3', 'k:0:' + card('M2'), 'c:3', 'end'], (q) => { pink(q); G.S.circs[3].cands = [{ pid: 0, c: card('M1') }]; });
+  assert.equal(r.S.circs[0].cands[0].c, card('M1')); assert.equal(r.S.circs[3].cands[0].c, card('M2'));
+  // senza candidati resta solo la salita
+  r = await turn(['a:P3', 'end'], (q) => { pink(q); G.S.circs[0].cands = []; });
+  assert.deepEqual(plain(r.S.rank), [0, 1]);
+});
+
+test('Opposizione organizzata esegue anche l’altra opzione di Rosa 3', async () => {
+  const id = 'k:0:' + card('M2'), i4 = (q) => { pink(q); q.tiles.push('I4'); };
+  for (const seq of [['up', id, 'c:3'], [id, 'c:3']]) {
+    const { S, p } = await turn(['a:P3', ...seq, 'end'], i4);
+    assert.deepEqual(plain(S.rank), [0, 1]); assert.equal(S.circs[3].cands.length, 1); assert.ok(p.used.I4);
+  }
+  const { p } = await turn(['a:P3', 'up', 'done', 'end'], i4);
+  assert.ok(!p.used.I4);
+});
+
+test('Nero 3 dà un Posizionamento e fa salire di 1', async () => {
+  const { S, p } = await turn(['a:B3', 't:P0', 'end'], (q) => { q.tr.B = 3; G.S.rank = [1, 0]; });
+  assert.deepEqual([...p.tiles], ['P0']); assert.deepEqual(plain(S.rank), [0, 1]);
+});
+
+test('Osservatorio elettorale: 1 token, una volta per round, non se si è già primi', async () => {
+  const has = (o) => o.buttons.some((b) => b.k === 'f:up6');
+  const { S, p } = await turn(['f:up6', (o) => { assert.ok(!has(o)); return 'pass'; }, 'y'], (q) => { q.tiles.push('P6'); G.S.rank = [1, 0]; });
+  assert.deepEqual(plain(S.rank), [0, 1]); assert.equal(total(p.res), 4);
+  await turn([(o) => { assert.ok(!has(o)); return 'pass'; }, 'y'], (q) => { q.tiles.push('P6'); G.S.rank = [0, 1]; });
+});
+
+test('anche la sostituzione dopo Rosa 6 e le candidature gratuite attivano l’effetto', async () => {
+  let r = await turn(['a:P6', (o) => o.keys[0], (o) => { assert.equal(o.who, 1); return o.keys[0]; }, 'end'], (q) => {
+    q.tr.P = 6; G.S.rank = [0, 1]; G.S.circs[0].cands = [{ pid: 1, c: card('M1') }]; G.S.players[1].hand = [card('M2')]; });
+  assert.deepEqual(plain(r.S.rank), [1, 0]); assert.equal(r.S.circs[0].cands[0].c, card('M2'));
+  r = await turn(['r:0:P', 'go', (o) => o.keys[0], 'c:0', 'pass', 'y'], (q) => { q.res.P = 1; q.tr.P = 4; q.hand = [card('M2')]; G.S.rank = [1, 0]; });
+  assert.deepEqual(plain(r.S.rank), [0, 1]);
+});
+
+test('elezione anticipata: Convergenza programmatica agisce prima del conteggio', async () => {
+  const { S } = await turn(['a:Y6', 'c:0', 'st:0:0:1', 'done', 'ok', 'end'], (q) => {
+    q.tr.Y = 6; q.tiles.push('I5'); G.S.circs[0].v = [3, 3, 3];
+    G.CARD.TA = { ...G.CARD['POL-001'], id: 'TA', e: '', v: [4, 5, 5] }; G.CARD.TB = { ...G.CARD.TA, id: 'TB', v: [3, 3, 3] };
+    G.S.circs[0].cands = [{ pid: 0, c: 'TA' }, { pid: 1, c: 'TB' }]; });
+  assert.deepEqual(plain(S.circs[0].res.axW), [0, 1, 1]);
+});
+
+test('nessun testo del gioco parla più di carte coperte o rivelazioni', () => {
+  const src = readFileSync(GAME, 'utf8').split('\n').filter((l) => !l.includes('delete k.rev')).join('\n');
+  assert.doesNotMatch(src, /rivel(a|at|az)|copert[oi]\b|osserva segret/i);
 });
 
 test('stesso seme, stessa partita', async () => {

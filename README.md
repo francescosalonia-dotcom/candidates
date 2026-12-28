@@ -5,7 +5,7 @@
 Gioco da tavolo digitale sulle elezioni, per 2–4 giocatori, come web app installabile (PWA):
 
 - **Stesso schermo**: come il prototipo originale, con schermata di passaggio tra i giocatori. Funziona anche offline e senza backend.
-- **Online, multi-dispositivo**: ognuno gioca dal proprio telefono, tablet o PC. Si crea una stanza, si condivide il codice di 5 caratteri e ognuno vede solo la propria mano e i propri candidati coperti.
+- **Online, multi-dispositivo**: ognuno gioca dal proprio telefono, tablet o PC. Si crea una stanza, si condivide il codice di 5 caratteri e ognuno vede solo la propria mano; i candidati sono visibili a tutti.
 
 Stack: sito statico (HTML/CSS/JS senza framework) su **Vercel**, **Supabase** per le stanze (Postgres + RPC) e per il tempo reale (Realtime Broadcast + Presence).
 
