@@ -20,8 +20,10 @@ async function buyThree(p, watchers, label) {
     await p.$eval(`.mkt [data-k="m:${i}"].pick`, (e) => e.scrollIntoView({ block: 'start', behavior: 'instant' }));
     await p.click(`.mkt [data-k="m:${i}"].pick`);
     // con più colori in riserva il gioco chiede quale token pagare
-    await p.waitForFunction((n) => document.querySelectorAll('.mkt .mkgone').length > n || document.querySelector('#bar .tx').textContent.includes('scegli il colore del token da pagare'), i, { timeout: 5000 });
+    await p.waitForFunction((n) => document.querySelectorAll('.mkt .mkgone').length > n || document.querySelector('#bar .tx')?.textContent.includes('scegli il colore del token da pagare'), i, { timeout: 5000 });
     if ((await slots(p)).filter((x) => !x).length <= i) await p.click('#bar .btn[data-k^="r:"]');
+    // online la scelta passa dall'host: il posto si svuota solo quando torna la risposta
+    await p.waitForFunction((n) => document.querySelectorAll('.mkt .mkgone').length > n, i, { timeout: 5000 });
   }
   check((await slots(p)).join() === 'false,false,false,true,true', `${label}: i posti vuoti dovevano restare vuoti`);
   check((await hand(p)) === before + 3, `${label}: attesi 3 politici in più`);

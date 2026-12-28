@@ -305,11 +305,11 @@ test('intermedie: bonus di legge ridotto, in parità al più forte', () => {
   assert.deepEqual(setup('G'), [0, 3]);
 });
 
-test('intermedie: una volta sola, al loro round, anche uscendo e riprendendo, e contano nel totale', async () => {
+test('intermedie: una volta sola dopo il round 5, anche uscendo e riprendendo, e contano nel totale', async () => {
   const G = loadEngine();
   const run = async (stopAt) => {
     G.seed(rng(5)); const bot = makeBot(G, rng(6)); let shown = 0, saved = null;
-    G.onAsk((q) => { if (q.modal && q.modal.title === 'Elezioni intermedie') { shown++; assert.equal(G.S.round, 4); if (stopAt && !saved) { saved = JSON.stringify(G.S); throw new Error('uscita'); } } return bot(q); });
+    G.onAsk((q) => { if (q.modal && q.modal.title === 'Elezioni intermedie') { shown++; assert.equal(G.S.round, 5); if (stopAt && !saved) { saved = JSON.stringify(G.S); throw new Error('uscita'); } } return bot(q); });
     G.newGame(['A', 'B', 'C'], false);
     if (stopAt) { await assert.rejects(G.play(), /uscita/); G.S = JSON.parse(saved); }
     await G.play();
@@ -319,12 +319,6 @@ test('intermedie: una volta sola, al loro round, anche uscendo e riprendendo, e 
   assert.equal(a.shown, 1); assert.equal(b.shown, 2); assert.deepEqual(a.mid, b.mid); assert.deepEqual(JSON.parse(b.saved).mid, b.mid);
   assert.ok(a.logs <= 1 && b.logs <= 1); assert.ok(a.mid.list.length);
   G.scores().forEach((r) => { assert.equal(r.mid, G.S.mid.circ[r.i] + G.S.mid.bonus[r.i]); assert.equal(r.tot, r.local + r.mid + r.law + r.aff + r.eq); });
-});
-
-test('intermedie: dopo il round 5 in due, dopo il round 4 in tre o quattro', () => {
-  assert.deepEqual([2, 3, 4].map((n) => { G.newGame(['A', 'B', 'C', 'D'].slice(0, n), false); return G.S.midR; }), [5, 4, 4]);
-  G.newGame(['A', 'B', 'C'], false); delete G.S.midR; G.S.v = 5; G.S.round = 5; G.upgradeRules();
-  assert.equal(G.S.midR, 5, 'chi era al round 5 con le regole precedenti non perde le intermedie');
 });
 
 test('bonus finali: valori nuovi, e valori di allora per le partite già concluse', () => {
