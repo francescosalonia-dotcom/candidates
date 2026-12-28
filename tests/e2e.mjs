@@ -35,6 +35,7 @@ const C = await open('Cy', `${BASE}/?net=local`);
 await C.click('#xOnline'); await C.fill('#onName', 'Cy'); await C.fill('#onCode', code); await C.click('#onJoin');
 await A.waitForFunction(() => document.querySelectorAll('.lobby .seat').length === 3, null, { timeout: 8000 });
 await C.waitForSelector('.lobby');
+await A.bringToFront();
 await A.click('#lbStart');
 for (const p of [A, B, C]) await p.waitForSelector('.board', { timeout: 8000 });
 console.log('partita avviata su 3 dispositivi');

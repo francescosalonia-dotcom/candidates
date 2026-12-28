@@ -47,7 +47,7 @@ export function loadEngine(file = GAME) {
   handoff=async pid=>{S.viewer=pid};
   ask=async o=>{if(o.final)throw DONE;const k=await answer(o);if(k==='cancel')throw CANCEL;
     if(!(o.keys||[]).includes(k)&&!(o.buttons||[]).some(b=>b.k===k&&!b.dis))throw new Error('risposta non valida: '+k+' a: '+(o.text||''));return k};
-  globalThis.G={CARD,COST,get S(){return S},set S(v){S=v},newGame,scores,evalC,turnOpts,playerTurn,upgradeRules:typeof upgradeRules==='function'?upgradeRules:null,
+  globalThis.G={CARD,COST,get S(){return S},set S(v){S=v},newGame,scores,evalC,resolveC,standings:typeof standings==='function'?standings:null,turnOpts,playerTurn,upgradeRules:typeof upgradeRules==='function'?upgradeRules:null,
     seed(r){Math.random=r},onAsk(f){answer=f},
     async play(){try{await mainLoop()}catch(e){if(e!==DONE)throw e}return S}};`;
   vm.runInNewContext(src, ctx, { filename: file });

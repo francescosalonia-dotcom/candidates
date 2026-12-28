@@ -8,8 +8,8 @@ M2:{n:'Rete di informatori',t:'Alla prima rivelazione guarda segretamente 1 poli
 M3:{n:'Portavoce parlamentare',t:'Alla prima rivelazione aggiungi 1 preferenza alla legge elettorale che scegli.'},
 S1:{n:'Mandato popolare',t:'Alla prima rivelazione sposta di 1 livello un indicatore della sua circoscrizione verso il valore del politico; raccogli il token attraversato.'},
 S2:{n:'Rete territoriale',t:'Alla prima rivelazione sposta di 1 livello un indicatore di un’altra circoscrizione aperta dello stesso territorio verso il valore del politico, senza token.'},
-S3:{n:'Macchina elettorale',t:'Se non vince e un avversario vincerebbe 3 assi su 3, quella vittoria vale al massimo 2 punti.'},
-S4:{n:'Leadership carismatica',t:'Se vince 2 assi su 3, la vittoria diventa piena da 3 punti (non se il proprietario ha dichiarato l’elezione anticipata).'}};
+S3:{n:'Macchina elettorale',t:'Se un avversario vince 3 assi su 3 nella sua circoscrizione, ottiene al massimo 2 punti.'},
+S4:{n:'Leadership carismatica',t:'Se vince 2 assi su 3 ottiene 3 punti invece di 2 (non se il proprietario ha dichiarato l’elezione anticipata).'}};
 const TL={
 P0:{n:'Presidio economico',t:'1 volta per round, dopo Influenzare: uno scatto in più sull’asse economico (raccogli il token).'},
 P1:{n:'Presidio dei diritti',t:'1 volta per round, dopo Influenzare: uno scatto in più sull’asse dei diritti civili (raccogli il token).'},
@@ -41,8 +41,9 @@ const COST=[0,1,1,2,2],ROUNDS=10,BASE=3,HAND=5,START_HAND=1;
 const PCOL=[['Arancio','#e0701f'],['Viola','#7a52cc'],['Turchese','#0f9aa0'],['Ardesia','#5a6b80']];
 const AFF_T=n=>n>=8?4:n>=5?n-4:0, EQ_T=n=>n>=15?4:n>=12?3:n>=9?2:n>=6?1:0;
 const KEY='elezioni-proto-v1';
-/* versione delle regole, salvata in S.v: 1 = prototipo, 2 = mercato che si riempie a fine turno */
-const RULES=2;
+/* versione delle regole, salvata in S.v: 1 = prototipo, 2 = mercato che si riempie a fine turno,
+   3 = punti per asse vinto e forza nei ballottaggi */
+const RULES=3;
 
 let S=null,P=null,stable=null,undo=[],acting=false,xo=null,PSEQ=0;
 /* stato della modalità online (vedi sezione "online" in fondo) */
@@ -70,7 +71,9 @@ function newGame(names,hidden){
   const players=names.map((n,i)=>({name:n,hand:deck.splice(0,START_HAND),res:{Y:1,P:1,B:1},tr:{Y:0,P:0,B:0},spent:{Y:0,P:0,B:0},tiles:[],init:0,passed:false,aside:[],used:{},org:0,i0r:0,known:[]}));
   const tilesAvail={};Object.keys(TL).forEach(t=>tilesAvail[t]=t[0]==='P'&&names.length>2?2:1);
   S={v:RULES,hidden,players,circs,deck,discard:[],market:deck.splice(0,COST.length),tilesAvail,laws:{S:0,M:0,G:0},law:'SMG'[rnd(3)],round:1,phase:'roundStart',order:shuffle(names.map((_,i)=>i)),turnPos:0,turn:null,viewer:null,log:[],noCancel:false};
+  S.rank=S.order.slice().reverse();
   log(`Nuova partita: ${names.length} giocatori. Legge iniziale in vigore: ${LAWS[S.law]}.`);
+  log(`Forza nei ballottaggi, dal più forte: ${S.rank.map(i=>pl(i).name).join(', ')}.`);
 }
 function drawCard(){if(!S.deck.length&&S.discard.length){S.deck=shuffle(S.discard);S.discard=[];log('Il mazzo esaurito viene ricostituito dagli scarti.')}return S.deck.pop()||null}
 function refillMarket(){S.market=S.market.filter(x=>x);while(S.market.length<COST.length){const c=drawCard();if(!c)break;S.market.push(c);S.noCancel=true}}
@@ -90,37 +93,59 @@ function placeCand(pid,id,ci){const p=pl(pid);p.hand=p.hand.filter(h=>h!==id);S.
 const canSee=k=>k.rev||(S.viewer!=null&&(k.pid===S.viewer||pl(S.viewer).known.includes(k.c)));
 function allCands(f){const r=[];S.circs.forEach((c,ci)=>{if(c.closed)return;c.cands.forEach(k=>{if(f(k,ci))r.push({ci,k})})});return r}
 
+/* Forza nei ballottaggi: S.rank elenca i giocatori dal più forte al più debole, senza ex aequo. */
+const force=i=>S.rank?S.rank.indexOf(i):0;
+const TIEBY={near:'più vicino',dist:'parità decisa dalla distanza totale',force:'parità decisa dalla forza nei ballottaggi'};
+/* Chi vince ogni asse: 1) il più vicino, 2) la distanza totale minore, 3) la forza nei ballottaggi. ks: candidati da confrontare, uno per giocatore. */
 function evalC(ci,ks){
-  const c=S.circs[ci];if(!ks.length)return null;
-  const won=ks.map(()=>0),dist=ks.map(()=>0),axW=[null,null,null];
-  for(let a=0;a<3;a++){const ds=ks.map(k=>Math.abs(CARD[k.c].v[a]-c.v[a]));ds.forEach((d,j)=>dist[j]+=d);const m=Math.min(...ds);const w=ds.map((d,j)=>d===m?j:-1).filter(j=>j>=0);if(w.length===1){won[w[0]]++;axW[a]=ks[w[0]].pid}}
-  const idx=ks.map((_,j)=>j).sort((x,y)=>won[y]-won[x]||dist[x]-dist[y]);const b=idx[0],s=idx[1];
-  if(s!==undefined&&won[s]===won[b]&&dist[s]===dist[b])return{pid:null,axW};
-  return{pid:ks[b].pid,k:ks[b],axes:won[b],full:won[b]===3,axW};
-}
-function resolveC(ci,decl){
-  const c=S.circs[ci];c.cands.forEach(k=>k.rev=true);const r=evalC(ci,c.cands);let res={win:null,pts:0,axes:0,notes:[]};
-  if(r&&r.pid!=null){
-    let pts=r.full?3:2;const notes=[];
-    if(r.full){const s3=c.cands.find(k=>k.pid!==r.pid&&CARD[k.c].e==='S3');if(s3){pts=2;notes.push(`Macchina elettorale di ${CARD[s3.c].n}: massimo 2 punti`)}}
-    if(r.axes===2&&CARD[r.k.c].e==='S4'&&decl!==r.pid){pts=3;notes.push('Leadership carismatica: vittoria piena')}
-    if(decl===r.pid&&pts>2){pts=2;notes.push('elezione anticipata: massimo 2 punti per chi la dichiara')}
-    res={win:r.pid,pts,axes:r.axes,notes};
+  if(!ks.length)return null;const c=S.circs[ci];
+  const D=ks.map(k=>[0,1,2].map(a=>Math.abs(CARD[k.c].v[a]-c.v[a]))),T=D.map(d=>d[0]+d[1]+d[2]);
+  const low=(js,f)=>{const m=Math.min(...js.map(f));return js.filter(j=>f(j)===m)};
+  const axW=[],axBy=[],won=ks.map(()=>0);
+  for(let a=0;a<3;a++){
+    let js=low(ks.map((_,j)=>j),j=>D[j][a]),by='near';
+    if(js.length>1){js=low(js,j=>T[j]);by='dist'}
+    if(js.length>1){js=low(js,j=>force(ks[j].pid));by='force'}
+    won[js[0]]++;axW.push(ks[js[0]].pid);axBy.push(by);
   }
+  const b=ks.map((_,j)=>j).sort((x,y)=>won[y]-won[x]||T[x]-T[y]||force(ks[x].pid)-force(ks[y].pid))[0];
+  return{pid:ks[b].pid,axes:won[b],axW,axBy};
+}
+/* Punti di ciascun giocatore: 1 per asse vinto, corretti da Macchina elettorale, Leadership carismatica ed elezione anticipata. */
+function pointsC(ks,r,decl){
+  const by={},notes=[];
+  ks.forEach(k=>{
+    const n=r.axW.filter(x=>x===k.pid).length;if(!n)return;let pts=n;
+    if(n===3){const s3=ks.find(x=>x.pid!==k.pid&&CARD[x.c].e==='S3');if(s3){pts=2;notes.push(`Macchina elettorale di ${CARD[s3.c].n}: ${pl(k.pid).name} ottiene al massimo 2 punti`)}}
+    if(n===2&&CARD[k.c].e==='S4'&&decl!==k.pid){pts=3;notes.push(`Leadership carismatica: ${pl(k.pid).name} ottiene 3 punti`)}
+    if(decl===k.pid&&pts>2){pts=2;notes.push('elezione anticipata: massimo 2 punti per chi la dichiara')}
+    by[k.pid]=pts;
+  });
+  return{by,notes};
+}
+const byList=by=>Object.keys(by).map(Number).sort((a,b)=>by[b]-by[a]||force(a)-force(b));
+function resolveC(ci,decl){
+  const c=S.circs[ci];c.cands.forEach(k=>k.rev=true);const r=evalC(ci,c.cands);let res={win:null,by:{},axes:0,notes:[]};
+  if(r)res=Object.assign({win:r.pid,axes:r.axes,axW:r.axW,axBy:r.axBy},pointsC(c.cands,r,decl));
   c.closed=true;c.res=res;bump('circ:'+ci);
-  log(res.win==null?`${c.name}: nessun vincitore.`:`${c.name}: vince ${pl(res.win).name} (${res.axes} assi) e ottiene ${res.pts} punti${res.notes.length?' — '+res.notes.join('; '):''}.`);
+  log(res.win==null?`${c.name}: nessun candidato, nessun punto.`:`${c.name}: ${byList(res.by).map(i=>`${pl(i).name} ${res.by[i]}`).join(', ')} punti${res.notes.length?' — '+res.notes.join('; '):''}.`);
   return res;
 }
-function ctrl(ci){const c=S.circs[ci];const rv=c.cands.filter(k=>k.rev);if(c.closed||rv.length<2)return null;return evalC(ci,rv)}
+function ctrl(ci){const c=S.circs[ci];const rv=c.cands.filter(k=>k.rev);if(c.closed||rv.length<2)return null;const r=evalC(ci,rv);return Object.assign(r,pointsC(rv,r,null))}
+/* i risultati salvati prima delle regole 3 hanno un solo vincitore con i suoi punti (win, pts) */
+const ptsIn=(c,i)=>!c.res?0:c.res.by?c.res.by[i]||0:c.res.win===i?c.res.pts:0;
+const lockedPts=(i,t)=>S.circs.reduce((s,c)=>s+(t&&c.terr!==t?0:ptsIn(c,i)),0);
 
 function scores(){
-  const rows=S.players.map((p,i)=>({i,local:0,law:0,aff:0,eq:0,won:0,affN:0,minS:Math.min(p.spent.Y,p.spent.P,p.spent.B)}));
-  S.circs.forEach(c=>{if(c.res&&c.res.win!=null){rows[c.res.win].local+=c.res.pts;rows[c.res.win].won++}});
-  const award=(t,amt)=>{const s=S.players.map((_,i)=>S.circs.filter(c=>c.terr===t&&c.res&&c.res.win===i).reduce((a,c)=>a+c.res.pts,0));const m=Math.max(...s);if(m<=0)return;const w=s.map((v,i)=>v===m?i:-1).filter(i=>i>=0);w.forEach(i=>rows[i].law+=Math.floor(amt/w.length))};
+  const rows=S.players.map((p,i)=>({i,local:lockedPts(i),law:0,aff:0,eq:0,won:S.circs.filter(c=>c.res&&c.res.win===i).length,affN:0,minS:Math.min(p.spent.Y,p.spent.P,p.spent.B)}));
+  const award=(t,amt)=>{const s=S.players.map((_,i)=>lockedPts(i,t)),m=Math.max(...s);if(m<=0)return;const w=s.map((v,i)=>v===m?i:-1).filter(i=>i>=0);
+    if(!S.rank){w.forEach(i=>rows[i].law+=Math.floor(amt/w.length));return} // partite concluse con le regole precedenti
+    rows[w.sort((a,b)=>force(a)-force(b))[0]].law+=amt};
   if(S.law==='S'){award('A',3);award('B',3)}else award(S.law,6);
   S.players.forEach((p,i)=>{const cnt={R:0,B:0,V:0};S.circs.forEach(c=>c.cands.forEach(k=>{if(k.pid===i)cnt[CARD[k.c].a]++}));p.aside.forEach(id=>cnt[CARD[id].a]++);rows[i].affN=Math.max(cnt.R,cnt.B,cnt.V);rows[i].aff=AFF_T(rows[i].affN);rows[i].eq=EQ_T(rows[i].minS)});
   rows.forEach(r=>r.tot=r.local+r.law+r.aff+r.eq);return rows;
 }
+const standings=()=>scores().sort((a,b)=>b.tot-a.tot||b.won-a.won||force(a.i)-force(b.i));
 
 /* ---------- prompt system ---------- */
 function ask(o){return new Promise((res,rej)=>{P=Object.assign({keys:[],buttons:[],sel:[]},o);P.seq=++PSEQ;P.ks=new Set(P.keys);P.res=res;P.rej=rej;render()})}
@@ -178,7 +203,7 @@ async function earlyElection(pid,ci){
   await revealFx(nw.map(k=>({ci,k})),pid,false);
   if(has(pid,'I5')&&!p.used.I5&&c.cands.some(k=>k.pid===pid)){p.used.I5=true;for(let s=0;s<2;s++){const r=await pickStep(pid,{text:`Convergenza programmatica: scatto ${s+1}/2 a ${c.name} (senza token)`,fc:i=>i===ci,collect:false,done:'Basta'});if(!r)break}}
   const r=resolveC(ci,pid);
-  await modal(`Esito a ${c.name}`,r.win==null?'<p>Nessun vincitore: la circoscrizione è chiusa senza punti.</p>':`<p><b style="color:${pc(r.win)}">${esc(pl(r.win).name)}</b> vince ${r.axes} assi su 3 e ottiene <b>${r.pts} punti</b>.</p>${r.notes.length?`<p><small>${esc(r.notes.join('; '))}</small></p>`:''}<p><small>La circoscrizione è chiusa fino alla fine della partita.</small></p>`);
+  await modal(`Esito a ${c.name}`,`<p>${byList(r.by).map(i=>`<b style="color:${pc(i)}">${esc(pl(i).name)}</b>: ${r.by[i]} punt${r.by[i]>1?'i':'o'}`).join(' · ')}</p><p><small>${r.axW.map((w,a)=>`${AXN[a]}: ${esc(pl(w).name)} (${TIEBY[r.axBy[a]]})`).join('<br>')}</small></p>${r.notes.length?`<p><small>${esc(r.notes.join('; '))}</small></p>`:''}<p><small>La circoscrizione è chiusa fino alla fine della partita.</small></p>`);
 }
 async function pinkMid(pid,excl){
   const p=pl(pid);
@@ -334,12 +359,12 @@ async function mainLoop(){
   }
 }
 function finalHTML(){
-  const r=scores().sort((a,b)=>b.tot-a.tot||b.won-a.won),mx=Math.max(1,...r.map(x=>x.tot)),w=r[0];
-  const tie=r[1]&&r[1].tot===w.tot&&r[1].won===w.won;
+  const r=standings(),mx=Math.max(1,...r.map(x=>x.tot)),w=r[0];
+  const tie=!S.rank&&r[1]&&r[1].tot===w.tot&&r[1].won===w.won;
   const seg=(v,cls,l)=>v?`<span class="sg ${cls}" style="flex:${v}" title="${l}: ${v}">${v>=3?l+' ':''}${v}</span>`:'';
   return `<div class="winner" style="--pc:${pc(w.i)}"><span class="avt big"></span><div><small>${tie?'Pari merito':'Vince le elezioni'}</small><b>${esc(pl(w.i).name)}</b><span>${w.tot} punti · ${w.won} circoscrizioni · legge in vigore: ${LAWS[S.law]}</span></div></div>
   <div class="podium">${r.map((x,n)=>`<div class="pr" style="--pc:${pc(x.i)}"><div class="prh"><span class="pos">${n+1}</span><b>${esc(pl(x.i).name)}</b><span class="pt">${x.tot}</span></div><div class="stk" style="width:${Math.max(8,x.tot/mx*100)}%">${seg(x.local,'s1','Circoscrizioni')}${seg(x.law,'s2','Legge')}${seg(x.aff,'s3','Affiliazione')}${seg(x.eq,'s4','Equilibrio')}</div><small>${x.won} circoscrizioni vinte (${x.local} pt) · legge ${x.law} · affiliazione ${x.aff} (${x.affN} simboli uguali) · equilibrio ${x.eq} (minimo speso ${x.minS})</small></div>`).join('')}</div>
-  <p><small>A parità di punti vince chi ha conquistato più circoscrizioni.</small></p>`;
+  <p><small>A parità di punti vince chi ha conquistato più circoscrizioni${S.rank?', poi chi ha più forza nei ballottaggi':''}.</small></p>`;
 }
 
 /* ---------- render ---------- */
@@ -375,12 +400,14 @@ function targetCircs(){const s=new Set();if(!P)return s;P.keys.forEach(k=>{if(/^
 function circHTML(ci,tg){
   const c=S.circs[ci],ck='c:'+ci,vis=c.cands.filter(canSee),ct=ctrl(ci),pk=P&&P.ks.has(ck);
   let status='';
-  if(!c.closed&&ct)status=ct.pid==null?'<span class="badge" title="Indicatore di controllo: chi vincerebbe ora tra i candidati rivelati">in bilico</span>':`<span class="badge w" style="--pc:${pc(ct.pid)}" title="Indicatore di controllo: chi vincerebbe ora tra i candidati rivelati">${esc(pl(ct.pid).name)} · ${ct.full?'piena':'parziale'}</span>`;
+  if(!c.closed&&ct)status=`<span class="bdgs" title="Punti che ciascuno prenderebbe ora, contando i candidati rivelati">${byList(ct.by).map(i=>`<span class="badge w" style="--pc:${pc(i)}">${esc(pl(i).name)} ${ct.by[i]}</span>`).join('')}</span>`;
   else if(!c.closed)status=`<span class="cnt" title="Candidati presenti">${c.cands.length?c.cands.map(k=>`<i style="--pc:${pc(k.pid)}"></i>`).join(''):'nessun candidato'}</span>`;
+  const ar=c.closed?(c.res.axW?c.res:null):ct;
+  const axw=a=>ar?`<span class="axw" style="--pc:${pc(ar.axW[a])}" title="${AXN[a]}: ${c.closed?'vinto da':'ora a'} ${esc(pl(ar.axW[a]).name)} · ${TIEBY[ar.axBy[a]]}"><b>${esc([...pl(ar.axW[a]).name][0].toUpperCase())}</b>${ar.axBy[a]==='dist'?'Σ':ar.axBy[a]==='force'?'⚑':''}</span>`:'';
   const rows=[0,1,2].map(a=>{
     const arr=d=>{const k=`st:${ci}:${a}:${d}`;if(!(P&&P.ks.has(k)))return '<span class="stx"></span>';const l=Math.min(c.v[a],c.v[a]+d)-1;const tk=P.collect&&c.links[a][l];return `<button class="st${tk?' gain':''}" data-k="${k}" aria-label="${AXN[a]} ${d<0?'verso 1':'verso 5'}" title="${AXN[a]}: ${c.v[a]} → ${c.v[a]+d}${tk?' · raccogli 1 token '+COLN[COLS[a]]:''}">${d<0?'‹':'›'}</button>`};
     let t='';for(let lv=1;lv<=5;lv++){const ms=vis.filter(k=>CARD[k.c].v[a]===lv).map(k=>`<i style="--pc:${pc(k.pid)}"></i>`).join('');const on=c.v[a]===lv;t+=`<span class="lv a${a}${on?' on':''}${on?fxc(`lv:${ci}:${a}`):''}">${lv}${ms?`<span class="cms">${ms}</span>`:''}</span>`;if(lv<5)t+=`<i class="lk a${a}${c.links[a][lv-1]&&!c.closed?' t':''}"></i>`}
-    return `<div class="ax"><span class="axl a${a}" title="${AXN[a]}">${IC[a]}</span>${arr(-1)}<div class="trk">${t}</div>${arr(1)}</div>`;
+    return `<div class="ax${ar?' hasw':''}"><span class="axl a${a}" title="${AXN[a]}">${IC[a]}</span>${arr(-1)}<div class="trk">${t}</div>${arr(1)}${axw(a)}</div>`;
   }).join('');
   const cands=c.cands.map(k=>{const v=canSee(k),cd=CARD[k.c],key=`k:${ci}:${k.c}`;
     return `<div class="cd ${k.rev?'rev':'cov'}${kc(key)}${fxc('cand:'+k.c)}"${ka(key)} style="--pc:${pc(k.pid)}" ${v?`data-tt="card|${k.c}|${ci}"`:`title="${esc('Politico coperto di '+pl(k.pid).name)}"`}>${v?portrait(k.c):back(k.pid)}<span class="cnm">${v?esc(surname(cd.n)):esc(pl(k.pid).name)}</span>${v?`<span class="cv"><b class="Y">${cd.v[0]}</b><b class="P">${cd.v[1]}</b><b class="B">${cd.v[2]}</b></span>`:''}${k.rev?'':`<span class="hid">${v?(k.pid===S.viewer?'coperto':'visto'):'coperto'}</span>`}</div>`}).join('');
@@ -388,12 +415,13 @@ function circHTML(ci,tg){
   if(pk&&P.preview){const pv=P.preview,cd=CARD[pv.c],oth=c.cands.filter(k=>k.pid!==pv.pid&&canSee(k)),hid=c.cands.filter(k=>k.pid!==pv.pid&&!canSee(k)).length;const r=evalC(ci,oth.concat([{pid:pv.pid,c:pv.c}]));const won=r.axW.filter(x=>x===pv.pid).length;
     const td=[0,1,2].reduce((x,a)=>x+Math.abs(cd.v[a]-c.v[a]),0);
     fit=`<div class="fit"><span class="fl">Distanza di ${esc(surname(cd.n))}: <b>${td}</b> in totale</span>${[0,1,2].map(a=>{const d=Math.abs(cd.v[a]-c.v[a]);return `<span class="fd d${Math.min(d,2)}${oth.length&&r.axW[a]===pv.pid?' ok':''}" title="${AXN[a]}: distanza ${d}${oth.length?(r.axW[a]===pv.pid?' · asse vinto':' · asse non vinto'):''}">${IC[a]}${d}</span>`}).join('')}<b>${oth.length?`vince ${won}/3 sui visibili`:'nessun rivale visibile'}${hid?` · ${hid} coperti`:''}</b></div>`}
-  const stamp=c.closed?`<div class="stamp"${c.res.win!=null?` style="--pc:${pc(c.res.win)}"`:''}>${c.res.win!=null?`Seggio a ${esc(pl(c.res.win).name)} <b>+${c.res.pts}</b>`:'Nessun vincitore'}</div>`:'';
+  const cl=c.closed?S.players.map((_,i)=>i).filter(i=>ptsIn(c,i)).sort((a,b)=>ptsIn(c,b)-ptsIn(c,a)||force(a)-force(b)):[];
+  const stamp=c.closed?`<div class="stamp"${c.res.win!=null?` style="--pc:${pc(c.res.win)}"`:''}>${cl.length?cl.map(i=>`<span style="color:${pc(i)}">${esc(pl(i).name)} <b>+${ptsIn(c,i)}</b></span>`).join(' '):'Nessun punto'}</div>`:'';
   return `<div class="circ${c.closed?' closed':''}${kc(ck)}${tg.size&&!tg.has(ci)?' dim':''}${fxc('circ:'+ci)}"${ka(ck)}><div class="ch"><b>${esc(c.name)}</b>${status}</div>${rows}<div class="cands">${cands}</div>${fit}${stamp}</div>`;
 }
 function resHTML(i,big){const p=pl(i);return [...COLS].map(c=>{const k=`r:${i}:${c}`,on=P&&P.ks.has(k);return `<button class="tok ${c}${on?' pick':''}${fxc(`res:${i}:${c}`)}${big?'':' sm'}" ${on?`data-k="${k}"`:'disabled'} data-tt="btn|${k}"><span>${p.res[c]}</span>${big?`<small>${COLN[c]}</small>`:''}</button>`}).join('')}
 function meHTML(i){
-  const p=pl(i),act=S.turn&&S.turn.pid===i,me=S.viewer===i,locked=S.circs.reduce((s,c)=>s+(c.res&&c.res.win===i?c.res.pts:0),0);
+  const p=pl(i),act=S.turn&&S.turn.pid===i,me=S.viewer===i,locked=lockedPts(i);
   const tr=[...COLS].map(c=>`<div class="trow tr-${c}"><span class="tl ${c}" title="Tracciato ${COLN[c]}"><i></i></span>${[1,2,3,4,5,6].map(s=>{const ak=(s===3||s===6)&&act?`a:${c}${s}`:'';const live=ak&&P&&P.ks.has(ak);const usedB=(s===2||s===5)&&p.used[c+s];return `<span class="sl${p.tr[c]>=s?' f '+c:''}${s===2||s===5?' bn':''}${s===3||s===6?' ac':''}${live?' pick':''}${usedB?' used':''}${fxc(`tr:${i}:${c}:${s}`)}"${live?` data-k="${ak}" tabindex="0" role="button"`:''} data-tt="slot|${c}|${s}"><em>${s}</em>${SLOTCAP[c][s]?`<small>${SLOTCAP[c][s]}</small>`:''}</span>`}).join('')}</div>`).join('');
   const mn=Math.min(p.spent.Y,p.spent.P,p.spent.B),nx=[6,9,12,15].find(x=>x>mn);
   const aff={R:0,B:0,V:0};S.circs.forEach(c=>c.cands.forEach(k=>{if(k.pid===i&&(k.rev||me))aff[CARD[k.c].a]++}));p.aside.forEach(id=>aff[CARD[id].a]++);
@@ -406,7 +434,7 @@ function meHTML(i){
   ${tiles?`<div class="sec"><h4>Tessere</h4><div class="tgs">${tiles}</div></div>`:''}${hand}</div>`;
 }
 function oppHTML(i){
-  const p=pl(i),locked=S.circs.reduce((s,c)=>s+(c.res&&c.res.win===i?c.res.pts:0),0),act=S.turn&&S.turn.pid===i;
+  const p=pl(i),locked=lockedPts(i),act=S.turn&&S.turn.pid===i;
   return `<div class="opp${p.passed?' pas':''}${act?' act':''}" style="--pc:${pc(i)}"><div class="oh"><span class="avt"></span><b>${esc(p.name)}</b>${p.passed?'<span class="tag">passato</span>':act?'<span class="tag on">di turno</span>':''}<span class="sp"></span>${pips(p.init,BASE,'ini sm')}</div>
   <div class="ob"><div class="resrow">${resHTML(i,false)}</div><div class="mtr">${[...COLS].map(c=>`<span class="mt">${[1,2,3,4,5,6].map(s=>`<i class="${p.tr[c]>=s?'f '+c:''}${s===3||s===6?' ac':''}"></i>`).join('')}</span>`).join('')}</div></div>
   <div class="om"><span>mano <b>${p.hand.length}</b></span><span>fissati <b>${locked}</b></span><span>spesi <b>${p.spent.Y}·${p.spent.P}·${p.spent.B}</b></span>${p.aside.length?`<span>da parte <b>${p.aside.length}</b></span>`:''}${p.tiles.map(t=>`<span class="tg sm" data-tt="tile|${t}">${t}</span>`).join('')}</div></div>`;
@@ -429,16 +457,17 @@ function renderView(){
   if(!S){put($('#app'),`<header><h1>Candidates</h1></header>`);put($('#bar'),'');put($('#ov'),'');return}
   const tp=S.turn&&S.phase==='turns'?S.turn.pid:null,mp=S.phase==='over'?null:S.viewer!=null?S.viewer:tp,tg=targetCircs();
   const lawOn=t=>(S.law==='S'&&'AB'.includes(t))||S.law===t;
-  const tpts=(t,i)=>S.circs.filter(c=>c.terr===t&&c.res&&c.res.win===i).reduce((a,c)=>a+c.res.pts,0);
+  const tpts=(t,i)=>lockedPts(i,t);
   const tileOpen=ui.tiles||(P&&P.keys.some(k=>k.startsWith('t:')));
   put($('#app'),`<header><div class="brand"><h1>Candidates</h1><span class="rd" title="Round">Round <b>${Math.min(S.round,ROUNDS)}</b> di ${ROUNDS}${pips(Math.min(S.round,ROUNDS),ROUNDS,'rp')}</span></div>
    <div class="ord" title="Ordine di turno del round: da chi ha meno token in riserva">${S.order.map((i,n)=>`<span class="oc${i===tp?' cur':''}${pl(i).passed?' pas':''}" style="--pc:${pc(i)}"><em>${n+1}</em>${esc(pl(i).name)}<small>${tot(pl(i).res)} token</small></span>`).join('<span class="arw">›</span>')}</div>
    <span class="sp"></span><button class="hb" id="bRules">Regole</button>${NET.on?netHeader():'<button class="hb" id="bNew">Nuova partita</button>'}</header>
   <div class="main">
-   <aside class="me" data-sk="me">${mp!=null?meHTML(mp):(S.phase==='over'?`<div class="mepan idle"><h4>Classifica finale</h4>${scores().sort((a,b)=>b.tot-a.tot||b.won-a.won).map((x,n)=>`<div class="rk" style="--pc:${pc(x.i)}"><span class="avt"></span><b>${n+1}. ${esc(pl(x.i).name)}</b><span>${x.tot} pt</span></div>`).join('')}</div>`:`<div class="mepan idle"><h4>${S.phase==='final'?'Spoglio finale':'Inizio round'}</h4><p><small>Nessun giocatore di turno in questo momento.</small></p></div>`)}</aside>
+   <aside class="me" data-sk="me">${mp!=null?meHTML(mp):(S.phase==='over'?`<div class="mepan idle"><h4>Classifica finale</h4>${standings().map((x,n)=>`<div class="rk" style="--pc:${pc(x.i)}"><span class="avt"></span><b>${n+1}. ${esc(pl(x.i).name)}</b><span>${x.tot} pt</span></div>`).join('')}</div>`:`<div class="mepan idle"><h4>${S.phase==='final'?'Spoglio finale':'Inizio round'}</h4><p><small>Nessun giocatore di turno in questo momento.</small></p></div>`)}</aside>
    <section class="board"><div class="terrs">${TERR.map(t=>{const lo=lawOn(t.id);const pts=S.players.map((p,i)=>tpts(t.id,i)?`<span class="tp" style="--pc:${pc(i)}" title="${esc(p.name)}: punti locali nel territorio">${tpts(t.id,i)}</span>`:'').join('');return `<div class="terr t${t.id}${lo?' lawon':''}"><h3>${t.n}<small>${t.k} circoscrizioni</small>${lo?`<span class="lw" title="Bonus della legge in vigore">premio legge ${S.law==='S'?3:6} pt</span>`:''}<span class="sp"></span>${pts}</h3><div class="cgrid">${S.circs.map((c,i)=>c.terr===t.id?circHTML(i,tg):'').join('')}</div></div>`}).join('')}</div>
-    <p class="legend"><span class="lg"><i class="lk a0 t"></i> token sul collegamento</span><span class="lg"><span class="lv a1 on mini">3</span> preferenza attuale</span><span class="lg"><span class="cms st"><i style="--pc:var(--mut)"></i></span> posizione di un candidato visibile</span><span class="lg">${IC[0]} economia · ${IC[1]} diritti civili · ${IC[2]} politica estera</span></p></section>
+    <p class="legend"><span class="lg"><i class="lk a0 t"></i> token sul collegamento</span><span class="lg"><span class="lv a1 on mini">3</span> preferenza attuale</span><span class="lg"><span class="cms st"><i style="--pc:var(--mut)"></i></span> posizione di un candidato visibile</span><span class="lg">${IC[0]} economia · ${IC[1]} diritti civili · ${IC[2]} politica estera</span><span class="lg"><span class="axw" style="--pc:var(--mut)"><b>A</b></span> chi vince l’asse · Σ deciso dalla distanza totale · ⚑ dalla forza</span></p></section>
    <aside class="side">
+    ${S.rank?`<div class="box"><h2>Forza nei ballottaggi</h2><ol class="rkf">${S.rank.map((i,n)=>`<li style="--pc:${pc(i)}"><em>${n+1}</em>${esc(pl(i).name)}</li>`).join('')}</ol><p class="note">Decide gli assi ancora pari dopo la distanza totale, il bonus di legge e il punteggio finale in parità.</p></div>`:''}
     <div class="box"><h2>Legge elettorale</h2><div class="laws">${Object.keys(LAWS).map(l=>{const k='l:'+l;return `<div class="law${S.law===l?' on':''}${kc(k)}${fxc('law:'+l)}"${ka(k)}><div><b>${LAWS[l]}</b>${S.law===l?'<span class="tag on">in vigore</span>':''}</div><span class="lp">${pips(S.laws[l],0,'pref')}<b>${S.laws[l]}</b></span><small>${LAWD[l]}</small></div>`}).join('')}</div></div>
     <div class="box"><h2>Mercato dei politici <small>mazzo ${S.deck.length}</small></h2><p class="note">Il costo in token dipende dalla posizione. I posti svuotati restano vuoti fino a fine turno, poi le carte scorrono verso i posti economici.</p><div class="mkt">${S.market.map((id,i)=>id?cardHTML(id,{k:'m:'+i,cost:COST[i]}):`<div class="pc mkgone">Posto vuoto<small>si riempie a fine turno</small></div>`).join('')}</div></div>
     ${S.players.length>1?`<div class="box"><h2>Schieramenti</h2><div class="opps">${S.players.map((_,i)=>i).filter(i=>i!==mp).map(oppHTML).join('')}</div></div>`:''}
@@ -481,8 +510,8 @@ M2:'Alla prima rivelazione il proprietario guarda segretamente un politico avver
 M3:'Alla prima rivelazione il proprietario aggiunge 1 preferenza a una legge elettorale a sua scelta. Se quella legge supera le preferenze della legge in vigore, entra in vigore. Funziona anche allo spoglio finale.',
 S1:'Alla prima rivelazione il proprietario sposta di 1 livello un indicatore della circoscrizione di questo politico, avvicinandolo al valore del politico su quell’asse. Se attraversa un collegamento con un token, lo raccoglie normalmente.',
 S2:'Alla prima rivelazione il proprietario sceglie un’altra circoscrizione aperta dello stesso territorio e sposta di 1 livello un suo indicatore verso il valore di questo politico su quell’asse. Non raccoglie token.',
-S3:'Una volta, quando si risolve l’elezione della sua circoscrizione: se questo politico non vince e un avversario vincerebbe tutti e tre gli assi (vittoria piena da 3 punti), quella vittoria è limitata a 2 punti. Non cambia chi vince e non dà punti al proprietario.',
-S4:'Una volta, quando si risolve l’elezione della sua circoscrizione: se questo politico vince 2 assi su 3 (vittoria parziale da 2 punti), la vittoria diventa piena da 3 punti. Non si applica se il proprietario ha dichiarato lui stesso l’elezione anticipata.'};
+S3:'Una volta, quando si risolve l’elezione della sua circoscrizione: se un avversario vince tutti e tre gli assi, ottiene al massimo 2 punti invece di 3. Non cambia chi vince e non dà punti al proprietario.',
+S4:'Una volta, quando si risolve l’elezione della sua circoscrizione: se questo politico vince 2 assi su 3, ottiene 3 punti invece di 2. Non si applica se il proprietario ha dichiarato lui stesso l’elezione anticipata.'};
 const TIER={Versatile:'Profilo vicino al centro: si adatta a molte circoscrizioni, perciò non ha effetti.',Mixed:'Profilo intermedio con un effetto una tantum di utilità moderata.',Polarized:'Profilo estremo, più difficile da piazzare, con un effetto una tantum più incisivo.'};
 const SLOTL={
 Y:{2:'Sposta di 1 livello un indicatore qualsiasi di una circoscrizione aperta, in qualunque direzione, anche dove non hai candidati. Non raccogli il token del collegamento, che resta al suo posto.',3:'Dai 1 preferenza a una legge elettorale a scelta. Se supera le preferenze di quella in vigore, la nuova legge entra in vigore. Con Rete di alleanze (P8) ne dai 2.',5:'Scarta un politico dalla mano e mettilo da parte: a fine partita il suo simbolo conta per il bonus di affiliazione come se fosse candidato, ma non occupa circoscrizioni e non vince elezioni.',6:'Dichiara un’elezione anticipata in una circoscrizione aperta con almeno 2 candidati. Tutti i candidati vengono rivelati (con i loro effetti), poi si vota subito e la circoscrizione si chiude per sempre: indicatori, token e candidati non cambiano più. Chi la dichiara ottiene al massimo 2 punti lì. Il valore finale dipende comunque dalla legge in vigore a fine partita.'},
@@ -553,8 +582,9 @@ function rulesDialog(){
   <h3>Round</h3><ul><li>Inizio: iniziativa a 3 (+ Organizzazione federale), ripristino di tutti i token delle circoscrizioni aperte, limite di 5 politici in mano, ordine di turno dal giocatore con meno token in riserva (parità: ordine precedente).</li><li>A turno ognuno fa <b>un’azione principale</b> (1 iniziativa) più azioni gratuite, oppure <b>passa</b>: chi passa è fuori fino al round successivo. L’iniziativa non spesa si perde.</li></ul>
   <h3>Azioni principali</h3><ul><li><b>Influenzare l’elettorato</b>: 3 scatti di un livello, anche sullo stesso indicatore. Attraversando un collegamento con un token lo raccogli; i collegamenti svuotati restano vuoti fino al round successivo.</li><li><b>Selezionare politici</b>: prendi quante carte vuoi dal mercato pagando il costo della loro posizione (0, 1, 1, 2, 2) in token di qualunque colore. L’iniziativa si paga una volta sola per turno. I posti svuotati restano vuoti e i prezzi non cambiano; quando chiudi il turno le carte rimaste scorrono e il mercato si rifornisce dal mazzo.</li><li><b>Candidare</b>: un politico dalla mano, coperto, in una circoscrizione aperta dove non hai candidati.</li><li><b>Azioni dei tracciati</b> (slot 3 e 6): consumano 3 o 6 token del tracciato.</li></ul>
   <h3>Azioni gratuite</h3><ul><li>Collocare token dalla riserva sui tracciati: gli slot 2 e 5 danno un bonus immediato, una volta per round per slot.</li><li>Eliminare 3 politici dalla mano per 1 iniziativa.</li><li><b>Prototipo</b>: scorrere il mercato pagando 1 token (esce la carta più economica; il posto si riempie a fine turno).</li></ul>
-  <h3>Elezione di una circoscrizione</h3><ul><li>Su ogni asse vince il candidato più vicino al valore della circoscrizione; se due sono alla stessa distanza, l’asse non va a nessuno.</li><li>Vince chi conquista più assi; <b>prototipo</b>: a parità di assi vince la minore distanza totale, poi nessuno. 3 assi = vittoria piena (3 punti), altrimenti parziale (2 punti).</li><li>Chi non ha candidati perde; un candidato da solo vince 3 a 0.</li><li>Elezione anticipata (Giallo 6): almeno 2 candidati, si rivelano tutti, la circoscrizione si chiude; chi la dichiara ottiene al massimo 2 punti.</li></ul>
-  <h3>Legge elettorale</h3><ul><li><b>Prototipo</b>: all’inizio è in vigore una legge a caso; una legge entra in vigore quando supera le preferenze di quella attuale (a parità resta quella in vigore).</li><li>Bonus finale: 3+3 a chi prevale nei due territori piccoli, oppure 6 nel medio o nel grande; prevale chi ha più punti locali nel territorio. <b>Prototipo</b>: in caso di parità il bonus si divide per difetto.</li></ul>
+  <h3>Elezione di una circoscrizione</h3><ul><li>Ogni asse va a un solo giocatore. Vince il candidato più vicino al valore della circoscrizione; in parità quello con la distanza totale minore sui tre assi; se la parità resta, il giocatore con più <b>forza nei ballottaggi</b>.</li><li>Ogni asse vinto vale 1 punto: nella stessa circoscrizione possono fare punti più giocatori.</li><li>Un candidato da solo vince tutti e tre gli assi. Chi non ha candidati non prende punti.</li><li>Conquista la circoscrizione chi vince più assi, con gli stessi spareggi: conta solo per la parità nel punteggio finale.</li><li>Elezione anticipata (Giallo 6): almeno 2 candidati, si rivelano tutti, la circoscrizione si chiude; chi la dichiara ottiene al massimo 2 punti.</li></ul>
+  <h3>Forza nei ballottaggi</h3><ul><li>È una classifica senza ex aequo. All’inizio è l’inverso dell’ordine di turno del primo round: chi gioca per ultimo è il più forte.</li><li>In questa versione non cambia durante la partita.</li></ul>
+  <h3>Legge elettorale</h3><ul><li><b>Prototipo</b>: all’inizio è in vigore una legge a caso; una legge entra in vigore quando supera le preferenze di quella attuale (a parità resta quella in vigore).</li><li>Bonus finale: 3+3 a chi prevale nei due territori piccoli, oppure 6 nel medio o nel grande; prevale chi ha più punti locali nel territorio. In parità il bonus va per intero a chi ha più forza nei ballottaggi.</li></ul>
   <h3>Punteggio finale</h3><ul><li>Punti locali + bonus della legge + affiliazione (simbolo più frequente tra candidati e messi da parte: 5→1, 6→2, 7→3, 8+→4) + equilibrio (minimo dei token spesi in azioni 3 e 6 per colore: 6→1, 9→2, 12→3, 15→4).</li></ul>
   <h3>Informazioni nascoste</h3><ul><li>Con “mani nascoste” attivo, a ogni cambio di giocatore compare una schermata di passaggio: solo chi è di turno vede la propria mano, i propri candidati coperti e quelli osservati.</li><li>Si parte con 1 politico in mano; <b>prototipo</b>: anche 1 token per colore. Il mercato ha 5 posti.</li></ul>
   <div class="acts"><button class="btn go" id="xClose">Chiudi</button></div></div></div>`;$('#xClose').onclick=closeX;
@@ -581,8 +611,12 @@ function newGameDialog(){
   };draw();
 }
 function checkpoint(){stable=JSON.stringify(S);if(NET.on){if(NET.host)netCheckpoint()}else{try{localStorage.setItem(KEY,stable)}catch(e){}}render()}
-/* Porta un salvataggio alle regole attuali. Dalla 1 alla 2 il formato è compatibile: basta avvisare. */
-function upgradeRules(){if((S.v||1)<RULES){S.v=RULES;const t='Partita iniziata con le regole precedenti: prosegue con il nuovo mercato, che si riempie a fine turno.';log(t);flash(t)}}
+/* Porta un salvataggio in corso alle regole attuali. Le partite concluse restano com'erano. */
+function upgradeRules(){
+  if((S.v||1)>=RULES||S.phase==='over')return;
+  S.v=RULES;if(!S.rank)S.rank=S.order.slice().reverse();
+  const t='Partita iniziata con regole precedenti: prosegue con quelle attuali. Le circoscrizioni già chiuse mantengono i loro punti.';log(t);flash(t);
+}
 function resume(json){try{S=JSON.parse(json);upgradeRules();P=null;undo=[];render();mainLoop()}catch(e){console.error(e);S=null;newGameDialog()}}
 
 /* ======================================================================
@@ -632,7 +666,7 @@ function netOnMessage(m){
   if(!m||!m.t)return;
   if(m.t==='sync'){
     if(NET.host)return;
-    if((m.S.v||1)!==RULES){if(!NET.verWarn){NET.verWarn=true;flash('L’host usa una versione diversa del gioco: ricaricate entrambi la pagina.')}if((m.S.v||1)>RULES)return}
+    if((m.S.v||1)!==RULES&&m.S.phase!=='over'){if(!NET.verWarn){NET.verWarn=true;flash('L’host usa una versione diversa del gioco: ricaricate entrambi la pagina.')}if((m.S.v||1)>RULES)return}
     if(m.h===NET.hostSeat&&m.seq<=NET.lastSeq)return;
     NET.lastSeq=m.seq;NET.hostSeat=m.h;
     S=m.S;acting=!!m.a;if(m.cp)NET.stable=JSON.stringify(m.S);

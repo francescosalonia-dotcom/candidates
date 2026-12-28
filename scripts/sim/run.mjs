@@ -13,7 +13,8 @@ const G = loadEngine(o.file), N = +o.games, out = [];
 
 for (const n of o.players.split(',').map(Number)) {
   const wins = Array(n).fill(0), src = { local: 0, law: 0, aff: 0, eq: 0 };
-  let sel = 0, bought = 0, multi = 0, cands = 0, filled = 0, turns = 0, points = 0;
+  let sel = 0, bought = 0, multi = 0, cands = 0, filled = 0, turns = 0, points = 0, gap = 0;
+  const axes = { near: 0, dist: 0, force: 0 }, law = { all: 0, tie: 0 };
   for (let g = 0; g < N; g++) {
     const seed = (+o.seed * 1e6 + g) * 10 + n;
     G.seed(rng(seed));
@@ -33,14 +34,21 @@ for (const n of o.players.split(',').map(Number)) {
     const top = [...r].sort((a, b) => b.tot - a.tot || b.won - a.won), tied = top.filter((x) => x.tot === top[0].tot && x.won === top[0].won);
     tied.forEach((x) => { wins[first.indexOf(x.i)] += 1 / tied.length; });
     r.forEach((x) => { points += x.tot; for (const k in src) src[k] += x[k]; });
-    S.circs.forEach((c) => { cands += c.cands.length; if (c.cands.length > 1) filled++; });
+    S.circs.forEach((c) => { cands += c.cands.length; if (c.cands.length > 1) { filled++; (c.res.axBy || []).forEach((b) => axes[b]++); } });
+    for (const t of S.law === 'S' ? ['A', 'B'] : [S.law]) {
+      const p = r.map((x) => S.circs.reduce((a, c) => a + (c.terr !== t || !c.res ? 0 : c.res.by ? c.res.by[x.i] || 0 : c.res.win === x.i ? c.res.pts : 0), 0)), m = Math.max(...p);
+      law.all++; if (p.filter((x) => x === m).length > 1) law.tie++;
+    }
+    gap += top[0].tot - top[1].tot;
   }
   const f = (x, d = 2) => +(x / N).toFixed(d), pc = (a, b) => +((100 * a) / b).toFixed(1);
   out.push({ giocatori: n, partite: N,
     'politici per azione di mercato': +(bought / sel).toFixed(2), 'azioni di mercato con più carte %': pc(multi, sel), 'azioni di mercato a testa': f(sel / n),
     'candidati a fine partita': f(cands), 'circoscrizioni contese': f(filled), 'turni per partita': f(turns, 1),
     'vittorie per ordine iniziale %': wins.map((w) => pc(w, N)).join(' / '),
+    'distacco tra primo e secondo': f(gap), 'bonus di legge in parità %': pc(law.tie, law.all),
+    ...(axes.near ? { 'assi decisi da vicinanza/distanza/forza %': Object.values(axes).map((v) => pc(v, axes.near + axes.dist + axes.force)).join(' / ') } : {}),
     'punti a testa': f(points / n), 'fonti (circ/legge/affil/equil) %': Object.values(src).map((v) => pc(v, points)).join(' / ') });
 }
 if (o.json) console.log(JSON.stringify(out));
-else for (const r of out) { console.log(''); for (const [k, v] of Object.entries(r)) console.log(`${k.padEnd(36)} ${v}`); }
+else for (const r of out) { console.log(''); for (const [k, v] of Object.entries(r)) console.log(`${k.padEnd(42)} ${v}`); }

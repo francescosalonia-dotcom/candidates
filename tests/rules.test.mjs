@@ -1,4 +1,4 @@
-// Regole del mercato, provate sul motore vero senza browser. Uso: npm run test:rules
+// Regole di mercato e punteggio, provate sul motore vero senza browser. Uso: npm run test:rules
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadEngine, rng } from '../scripts/sim/engine.mjs';
@@ -95,20 +95,112 @@ test('Rosa 2 e Nero 2 con mercato vuoto non bloccano il turno e non consumano il
   assert.ok(!p.used.P2 && !p.used.B2);
 });
 
-test('un salvataggio della versione 1 prosegue con le regole nuove', () => {
+test('i salvataggi precedenti proseguono con le regole nuove, quelli conclusi restano come sono', () => {
+  for (const v of [1, 2]) {
+    G.newGame(['Ada', 'Bo'], false);
+    G.S.v = v; delete G.S.rank;
+    G.S.circs[0].closed = true; G.S.circs[0].res = { win: 1, pts: 3, axes: 3, notes: [] };
+    G.upgradeRules();
+    assert.equal(G.S.v, 3);
+    assert.deepEqual(plain(G.S.rank), plain(G.S.order).reverse());
+    assert.equal(G.scores()[1].local, 3);
+  }
   G.newGame(['Ada', 'Bo'], false);
-  G.S.v = 1;
+  G.S.v = 2; delete G.S.rank; G.S.phase = 'over'; G.S.law = 'M';
+  const [a, b] = G.S.circs.filter((c) => c.terr === 'M');
+  a.res = { win: 0, pts: 2, axes: 2, notes: [] }; b.res = { win: 1, pts: 2, axes: 2, notes: [] };
   G.upgradeRules();
   assert.equal(G.S.v, 2);
-  assert.match(G.S.log.at(-1).t, /regole precedenti/);
+  assert.deepEqual([...G.scores()].map((r) => r.law), [3, 3]);
+});
+
+// Prepara la circoscrizione 0 con preferenze e candidati scelti. cands: [giocatore, valori, effetto]
+function district(names, pref, cands, rank) {
+  G.newGame(names, false);
+  G.S.rank = rank; const c = G.S.circs[0]; c.v = pref;
+  c.cands = cands.map(([pid, v, e = ''], n) => { G.CARD['T' + n] = { id: 'T' + n, n: 'Prova ' + n, v, a: 'R', f: 'Mixed', e }; return { pid, c: 'T' + n, rev: false, used: false }; });
+  return c;
+}
+const vote = (decl = null) => plain(G.resolveC(0, decl));
+
+test('la forza iniziale è l’inverso dell’ordine di turno', () => {
+  G.newGame(['A', 'B', 'C', 'D'], false);
+  assert.deepEqual(plain(G.S.rank), plain(G.S.order).reverse());
+});
+
+test('spareggi in ordine: vicinanza, distanza totale, forza', () => {
+  // asse 0 più vicino Ada; asse 1 pari, distanza totale minore Ada; asse 2 più vicino Ada
+  district(['Ada', 'Bo'], [3, 3, 3], [[0, [3, 4, 3]], [1, [4, 4, 4]]], [1, 0]);
+  let r = vote();
+  assert.deepEqual(r.axW, [0, 0, 0]); assert.deepEqual(r.axBy, ['near', 'dist', 'near']);
+  // assi 0 e 1 vanno al più vicino, asse 2 è pari anche nella distanza totale: decide la forza
+  for (const rank of [[0, 1], [1, 0]]) {
+    district(['Ada', 'Bo'], [3, 3, 3], [[0, [3, 4, 4]], [1, [4, 3, 4]]], rank);
+    r = vote();
+    assert.deepEqual(r.axBy, ['near', 'near', 'force']);
+    assert.equal(r.axW[2], rank[0]);
+    assert.equal(r.win, rank[0]);
+    assert.deepEqual(r.by, { [rank[0]]: 2, [rank[1]]: 1 });
+  }
+});
+
+test('la distanza totale spareggia solo tra i candidati pari su quell’asse', () => {
+  // sull'asse 0 sono pari Ada e Bo; Cy è il più vicino in totale ma lì è più lontano
+  district(['Ada', 'Bo', 'Cy'], [3, 3, 3], [[0, [3, 5, 5]], [1, [3, 5, 4]], [2, [4, 3, 3]]], [0, 1, 2]);
+  const r = vote();
+  assert.deepEqual(r.axW, [1, 2, 2]); assert.deepEqual(r.by, { 1: 1, 2: 2 });
+});
+
+test('tre giocatori possono prendere un punto ciascuno', () => {
+  district(['Ada', 'Bo', 'Cy'], [3, 3, 3], [[0, [3, 5, 5]], [1, [5, 3, 5]], [2, [5, 5, 3]]], [2, 0, 1]);
+  const r = vote();
+  assert.deepEqual(r.by, { 0: 1, 1: 1, 2: 1 }); assert.equal(r.win, 2);
+});
+
+test('candidato unico: 3 punti; nessun candidato: nessun punto', () => {
+  district(['Ada', 'Bo'], [3, 3, 3], [[1, [1, 1, 1]]], [0, 1]);
+  assert.deepEqual(vote().by, { 1: 3 });
+  district(['Ada', 'Bo'], [3, 3, 3], [], [0, 1]);
+  const r = vote(); assert.equal(r.win, null); assert.deepEqual(r.by, {});
+});
+
+test('Macchina elettorale, Leadership carismatica ed elezione anticipata', () => {
+  district(['Ada', 'Bo'], [3, 3, 3], [[0, [3, 3, 3]], [1, [5, 5, 5], 'S3']], [0, 1]);
+  assert.deepEqual(vote().by, { 0: 2 });
+  const s4 = () => district(['Ada', 'Bo'], [3, 3, 3], [[0, [3, 3, 5], 'S4'], [1, [5, 5, 3]]], [0, 1]);
+  s4(); assert.deepEqual(vote().by, { 0: 3, 1: 1 });
+  s4(); assert.deepEqual(vote(0).by, { 0: 2, 1: 1 });
+  s4(); assert.deepEqual(vote(1).by, { 0: 3, 1: 1 });
+  district(['Ada', 'Bo'], [3, 3, 3], [[0, [3, 3, 3]], [1, [5, 5, 5]]], [0, 1]);
+  assert.deepEqual(vote(0).by, { 0: 2 });
+});
+
+test('il bonus di legge in parità va per intero al più forte, e a nessuno se non ci sono punti', () => {
+  G.newGame(['Ada', 'Bo', 'Cy'], false);
+  G.S.law = 'S'; G.S.rank = [1, 0, 2];
+  const [a1, a2] = G.S.circs.filter((c) => c.terr === 'A');
+  a1.res = { win: 0, by: { 0: 2, 2: 1 }, notes: [] }; a2.res = { win: 1, by: { 1: 2, 2: 1 }, notes: [] };
+  assert.deepEqual([...G.scores()].map((r) => r.law), [0, 3, 0]);
+});
+
+test('parità nel punteggio finale: circoscrizioni conquistate, poi forza', () => {
+  G.newGame(['Ada', 'Bo'], false);
+  G.S.players.forEach((p) => { p.aside = []; }); G.S.law = 'G'; G.S.rank = [1, 0];
+  const c = G.S.circs;
+  c[0].res = { win: 0, by: { 0: 1 }, notes: [] }; c[1].res = { win: 1, by: { 1: 1 }, notes: [] };
+  assert.equal(G.standings()[0].i, 1);
+  c[1].res = { win: null, by: { 1: 1 }, notes: [] };
+  assert.equal(G.standings()[0].i, 0);
 });
 
 test('stesso seme, stessa partita', async () => {
+  const G = loadEngine();
   const play = async () => { G.seed(rng(42)); G.onAsk(makeBot(G, rng(43))); G.newGame(['A', 'B', 'C'], false); await G.play(); return JSON.stringify(G.S); };
   assert.equal(await play(), await play());
 });
 
 test('50 partite tra bot: si chiudono tutte, nessuna carta persa o doppia', async () => {
+  const G = loadEngine();
   for (let i = 0; i < 50; i++) {
     G.seed(rng(i)); G.onAsk(makeBot(G, rng(1000 + i)));
     G.newGame(['A', 'B', 'C', 'D'].slice(0, 2 + (i % 3)), false);
@@ -116,5 +208,6 @@ test('50 partite tra bot: si chiudono tutte, nessuna carta persa o doppia', asyn
     const cards = [...S.deck, ...S.discard, ...S.market, ...S.players.flatMap((p) => [...p.hand, ...p.aside]), ...S.circs.flatMap((c) => c.cands.map((k) => k.c))];
     assert.equal(cards.length, 120);
     assert.equal(new Set(cards).size, 120);
+    for (const c of S.circs) if (c.cands.length > 1) assert.ok(c.res.axW.every((x) => x != null), 'asse conteso senza vincitore');
   }
 });

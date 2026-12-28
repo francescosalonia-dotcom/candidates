@@ -6,10 +6,12 @@ export function makeBot(G, R) {
   const pick = (a) => a[Math.floor(R() * a.length)];
   const best = (keys, f) => keys.map((k) => [f(k) + R() * 0.05, k]).sort((a, b) => b[0] - a[0])[0][1];
   const dist = (c, id, a) => Math.abs(G.CARD[id].v[a] - c.v[a]);
-  // valore di una circoscrizione per un giocatore: assi vinti, mezzo asse se in parità
+  // valore di una circoscrizione per un giocatore: assi vinti secondo le regole del motore
+  // (con le regole fino alla 2, senza forza nei ballottaggi, un asse in parità vale mezzo)
   const value = (c, pid, cands = c.cands) => {
     const mine = cands.find((k) => k.pid === pid);
     if (!mine) return 0;
+    if (G.S.rank) return G.evalC(G.S.circs.indexOf(c), cands).axW.filter((x) => x === pid).length - 0.05 * [0, 1, 2].reduce((t, a) => t + dist(c, mine.c, a), 0);
     let s = 0;
     for (let a = 0; a < 3; a++) {
       const d = dist(c, mine.c, a);

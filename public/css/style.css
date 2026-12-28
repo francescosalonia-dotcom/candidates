@@ -58,6 +58,13 @@ header h1{font-weight:800;font-size:clamp(22px,2.3vw,30px);letter-spacing:-.015e
 .cnt{display:flex;gap:3px;align-items:center;font:500 13px 'Archivo Narrow',sans-serif;color:var(--mut)}
 .cnt i{width:10px;height:10px;border-radius:50%;background:var(--pc)}
 .ax{display:grid;grid-template-columns:18px 18px minmax(0,1fr) 18px;align-items:center;gap:3px;margin:4px 0}
+.ax.hasw{grid-template-columns:18px 18px minmax(0,1fr) 18px 30px}
+.axw{display:inline-flex;align-items:center;gap:2px;font:800 13px Archivo,sans-serif;color:var(--ink)}
+.axw b{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--pc);color:#fff;font-size:11px}
+.bdgs{display:flex;flex-wrap:wrap;gap:3px;justify-content:flex-end}
+.rkf{list-style:none;margin:0 0 6px;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.rkf li{display:flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:99px;background:var(--cell);font-weight:700}
+.rkf em{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--pc);color:#fff;font:800 13px Archivo,sans-serif}
 .axl{width:16px;height:16px}.axl.a0{color:#b98a00}.axl.a1{color:#d04f8d}.axl.a2{color:var(--ink)}
 .trk{display:flex;align-items:center}
 .lv{flex:1;height:26px;border-radius:6px;background:var(--cell);display:grid;place-items:center;font:600 13px 'Archivo Narrow',sans-serif;color:var(--mut);position:relative}
