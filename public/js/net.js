@@ -19,7 +19,11 @@
   /* ---------- backend Supabase ---------- */
   function supabaseBackend(){
     const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,{auth:{persistSession:false},realtime:{params:{eventsPerSecond:30}}});
-    async function rpc(fn,args){const{data,error}=await sb.rpc(fn,args);if(error)throw new Error(error.message||String(error));return data}
+    async function rpc(fn,args){
+      let r;try{r=await sb.rpc(fn,args)}catch(e){r={error:e}}
+      const{data,error}=r;
+      if(error){const m=error.message||String(error);if(/failed to fetch|networkerror|load failed|fetch failed/i.test(m)||error.status===0||error.code==='')throw new Error('Il server di gioco non risponde. Controlla la connessione; se il problema continua, il database potrebbe essere in pausa: riprova tra qualche minuto.');throw new Error(m)}
+      return data}
     function channel(code,me,h){
       const ch=sb.channel('candidates:'+code,{config:{broadcast:{self:false,ack:false},presence:{key:me.id}}});
       ch.on('broadcast',{event:'m'},({payload})=>h.message(payload));

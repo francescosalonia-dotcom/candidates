@@ -21,8 +21,14 @@ if (!url) { console.log('migrate: nessuna connessione al database configurata, s
 const dir = join(root, 'supabase', 'migrations');
 const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
 const local = /@(localhost|127\.0\.0\.1)|host=\//.test(url);
-const client = new pg.Client({ connectionString: url.replace(/[?&]sslmode=[^&]*/, ''), ssl: local ? false : { rejectUnauthorized: false } });
-await client.connect();
+const client = new pg.Client({ connectionTimeoutMillis: 15000, connectionString: url.replace(/[?&]sslmode=[^&]*/, ''), ssl: local ? false : { rejectUnauthorized: false } });
+try {
+  await client.connect();
+} catch (e) {
+  // database irraggiungibile (es. progetto Supabase in pausa): il sito si pubblica comunque
+  console.warn(`migrate: database non raggiungibile (${e.message}), schema non applicato in questo build`);
+  process.exit(0);
+}
 try {
   for (const f of files) {
     await client.query(readFileSync(join(dir, f), 'utf8'));

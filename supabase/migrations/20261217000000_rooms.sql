@@ -231,6 +231,7 @@ revoke all on function public.get_room(text, uuid) from public;
 revoke all on function public.leave_room(text, uuid) from public;
 revoke all on function public.save_state(text, uuid, jsonb, text, bigint) from public;
 revoke all on function public.claim_host(text, uuid) from public;
+grant execute on function public.cleanup_rooms(int) to service_role;
 grant execute on function public.create_room(uuid, text) to anon, authenticated;
 grant execute on function public.join_room(text, uuid, text) to anon, authenticated;
 grant execute on function public.get_room(text, uuid) to anon, authenticated;
