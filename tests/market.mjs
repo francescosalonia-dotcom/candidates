@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
-const PORT = 5198, BASE = `http://localhost:${PORT}`;
+const PORT = +(process.env.PORT || 5198), BASE = `http://localhost:${PORT}`;
 const srv = spawn(process.execPath, ['scripts/serve.mjs', String(PORT)], { stdio: 'ignore' });
 const errors = [];
 let browser;
@@ -16,10 +16,12 @@ async function buyThree(p, watchers, label) {
   const before = await hand(p);
   await p.click('#bar [data-k="a:sel"]');
   for (const i of [0, 1, 2]) {
+    // sul telefono la barra in basso è alta: la carta va portata in cima, lontano dal suo bordo
+    await p.$eval(`.mkt [data-k="m:${i}"].pick`, (e) => e.scrollIntoView({ block: 'start', behavior: 'instant' }));
     await p.click(`.mkt [data-k="m:${i}"].pick`);
     // con più colori in riserva il gioco chiede quale token pagare
-    await p.waitForFunction((n) => document.querySelectorAll('.mkt .mkgone').length > n || document.querySelector('#bar .btn[data-k^="r:"]:not([title^="Gratis"])'), i, { timeout: 5000 });
-    while ((await slots(p)).filter((x) => !x).length <= i) await p.click('#bar .btn[data-k^="r:"]');
+    await p.waitForFunction((n) => document.querySelectorAll('.mkt .mkgone').length > n || document.querySelector('#bar .tx').textContent.includes('scegli il colore del token da pagare'), i, { timeout: 5000 });
+    if ((await slots(p)).filter((x) => !x).length <= i) await p.click('#bar .btn[data-k^="r:"]');
   }
   check((await slots(p)).join() === 'false,false,false,true,true', `${label}: i posti vuoti dovevano restare vuoti`);
   check((await hand(p)) === before + 3, `${label}: attesi 3 politici in più`);

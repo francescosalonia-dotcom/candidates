@@ -97,13 +97,13 @@ test('Rosa 2 e Nero 2 con mercato vuoto non bloccano il turno e non consumano il
 });
 
 test('i salvataggi precedenti proseguono con le regole nuove, quelli conclusi restano come sono', () => {
-  for (const v of [1, 2, 3]) {
+  for (const v of [1, 2, 3, 4]) {
     G.newGame(['Ada', 'Bo'], false);
     G.S.v = v; delete G.S.rank;
     G.S.circs[1].cands = [{ pid: 0, c: 'POL-001', rev: false, used: false }];
     G.S.circs[0].closed = true; G.S.circs[0].res = { win: 1, pts: 3, axes: 3, notes: [] };
     G.upgradeRules();
-    assert.equal(G.S.v, 4);
+    assert.equal(G.S.v, 5);
     assert.deepEqual(plain(G.S.circs[1].cands), [{ pid: 0, c: 'POL-001' }]);
     assert.deepEqual(plain(G.S.rank), plain(G.S.order).reverse());
     assert.equal(G.scores()[1].local, 3);
@@ -276,6 +276,55 @@ test('elezione anticipata: Convergenza programmatica agisce prima del conteggio'
     G.CARD.TA = { ...G.CARD['POL-001'], id: 'TA', e: '', v: [4, 5, 5] }; G.CARD.TB = { ...G.CARD.TA, id: 'TB', v: [3, 3, 3] };
     G.S.circs[0].cands = [{ pid: 0, c: 'TA' }, { pid: 1, c: 'TB' }]; });
   assert.deepEqual(plain(S.circs[0].res.axW), [0, 1, 1]);
+});
+
+// --- elezioni intermedie ---
+const seats = (list) => list.forEach(([ci, v, cands]) => { G.S.circs[ci].v = v; G.S.circs[ci].cands = cands.map(([pid, w, e = ''], n) => { const id = `T${ci}${n}`; G.CARD[id] = { id, n: id, v: w, a: 'R', f: 'Mixed', e }; return { pid, c: id }; }); });
+const M = [3, 3, 3], FAR = [5, 5, 5];
+
+test('intermedie: 2, 1 e 0 punti, solo circoscrizioni aperte con almeno 2 candidati, senza S3 e S4', () => {
+  G.newGame(['Ada', 'Bo', 'Cy'], false); G.S.law = 'G'; G.S.rank = [2, 1, 0];
+  seats([
+    [0, M, [[0, M], [1, FAR, 'S3']]],                       // 3 assi: 2 punti anche contro Macchina elettorale
+    [1, M, [[1, [3, 3, 5], 'S4'], [0, [5, 5, 3]]]],         // 2 assi: 1 punto anche con Leadership; 1 asse: 0
+    [2, M, [[2, M]]],                                       // un solo candidato: non vota
+    [3, M, [[2, M], [0, FAR]]],                             // chiusa: non vota
+  ]);
+  G.S.circs[3].closed = true; G.S.circs[3].res = { win: 2, by: { 2: 3 }, notes: [] };
+  const before = JSON.stringify(G.S.circs), m = plain(G.midterm());
+  assert.deepEqual(m.circ, [2, 1, 0]); assert.deepEqual(m.list.map((x) => x.ci), [0, 1]);
+  assert.deepEqual(m.bonus, [0, 0, 0], 'nessun punto nel territorio grande: nessun bonus');
+  assert.equal(JSON.stringify(G.S.circs), before, 'le circoscrizioni non cambiano');
+});
+
+test('intermedie: bonus di legge ridotto, in parità al più forte', () => {
+  const setup = (law) => { G.newGame(['Ada', 'Bo'], false); G.S.law = law; G.S.rank = [1, 0];
+    seats([[0, M, [[0, M], [1, FAR]]], [1, M, [[1, M], [0, FAR]]], [2, M, [[0, M], [1, FAR]]], [4, M, [[0, M], [1, FAR]]], [7, M, [[1, M], [0, FAR]]]]); return plain(G.midterm()).bonus; };
+  assert.deepEqual(setup('S'), [1, 1]); // Piccolo A in parità al più forte, Piccolo B ad Ada
+  assert.deepEqual(setup('M'), [3, 0]);
+  assert.deepEqual(setup('G'), [0, 3]);
+});
+
+test('intermedie: una volta sola dopo il round 5, anche uscendo e riprendendo, e contano nel totale', async () => {
+  const G = loadEngine();
+  const run = async (stopAt) => {
+    G.seed(rng(5)); const bot = makeBot(G, rng(6)); let shown = 0, saved = null;
+    G.onAsk((q) => { if (q.modal && q.modal.title === 'Elezioni intermedie') { shown++; assert.equal(G.S.round, 5); if (stopAt && !saved) { saved = JSON.stringify(G.S); throw new Error('uscita'); } } return bot(q); });
+    G.newGame(['A', 'B', 'C'], false);
+    if (stopAt) { await assert.rejects(G.play(), /uscita/); G.S = JSON.parse(saved); }
+    await G.play();
+    return { shown, mid: plain(G.S.mid), saved, logs: G.S.log.filter((l) => l.t === '— Elezioni intermedie —').length };
+  };
+  const a = await run(false), b = await run(true);
+  assert.equal(a.shown, 1); assert.equal(b.shown, 2); assert.deepEqual(a.mid, b.mid); assert.deepEqual(JSON.parse(b.saved).mid, b.mid);
+  assert.ok(a.logs <= 1 && b.logs <= 1); assert.ok(a.mid.list.length);
+  G.scores().forEach((r) => { assert.equal(r.mid, G.S.mid.circ[r.i] + G.S.mid.bonus[r.i]); assert.equal(r.tot, r.local + r.mid + r.law + r.aff + r.eq); });
+});
+
+test('una partita ripresa dopo il round 5 prosegue senza intermedie', async () => {
+  const G = loadEngine(); G.seed(rng(8)); G.onAsk(makeBot(G, rng(9))); G.newGame(['A', 'B'], false);
+  G.S.v = 4; G.S.round = 7; G.upgradeRules(); await G.play();
+  assert.equal(G.S.mid, undefined); assert.equal(G.S.phase, 'over');
 });
 
 test('nessun testo del gioco parla più di carte coperte o rivelazioni', () => {
