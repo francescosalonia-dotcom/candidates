@@ -36,15 +36,21 @@ const AFS={R:['Rossa','▲'],B:['Blu','●'],V:['Verde','◆']};
 const TERR=[{id:'A',n:'Piccolo A',k:2},{id:'B',n:'Piccolo B',k:2},{id:'M',n:'Medio',k:3},{id:'G',n:'Grande',k:5}];
 const CNAMES={A:['Valmora','Rocca Alta'],B:['Portolano','Isola Bianca'],M:['Campolungo','Valcorvo','Ventaria'],G:['Capitale Nord','Capitale Sud','Riviera','Colline','Bassopiano']};
 const LAWS={S:'Territori piccoli',M:'Territorio medio',G:'Territorio grande'};
-const LAWD={S:'3 + 3 punti a chi prevale in Piccolo A e in Piccolo B',M:'6 punti a chi prevale nel territorio Medio',G:'6 punti a chi prevale nel territorio Grande'};
-const COST=[0,1,1,2,2],ROUNDS=10,MIDR=5,BASE=3,HAND=5,START_HAND=1;
+const LAWD={S:'4 + 4 punti a chi prevale in Piccolo A e in Piccolo B',M:'8 punti a chi prevale nel territorio Medio',G:'8 punti a chi prevale nel territorio Grande'};
+const COST=[0,1,1,2,2],ROUNDS=10,BASE=3,HAND=5,START_HAND=1;
 const PCOL=[['Arancio','#e0701f'],['Viola','#7a52cc'],['Turchese','#0f9aa0'],['Ardesia','#5a6b80']];
-const AFF_T=n=>n>=8?4:n>=5?n-4:0, EQ_T=n=>n>=15?4:n>=12?3:n>=9?2:n>=6?1:0;
+/* bonus finali: legge (S vale per ciascuno dei due territori piccoli), affiliazione, equilibrio */
+const FINALB={law:{S:4,M:8,G:8},aff:n=>n>=8?5:n>=4?n-3:0,eq:n=>Math.min(4,Math.floor(n/3))};
+/* valori delle regole 1-5: servono solo a rivedere le partite già concluse */
+const FINALB_OLD={law:{S:3,M:6,G:6},aff:n=>n>=8?4:n>=5?n-4:0,eq:n=>n>=15?4:n>=12?3:n>=9?2:n>=6?1:0};
+const finalB=()=>(S.v||1)>=6?FINALB:FINALB_OLD;
 const KEY='elezioni-proto-v1';
 /* versione delle regole, salvata in S.v: 1 = prototipo, 2 = mercato che si riempie a fine turno,
    3 = punti per asse vinto e forza nei ballottaggi, 4 = candidature palesi ed effetti al piazzamento,
-   5 = elezioni intermedie dopo il round MIDR */
-const RULES=5;
+   5 = elezioni intermedie dopo il round 5, 6 = bonus finali più alti e intermedie al round midRound */
+const RULES=6;
+/* round delle intermedie: con più giocatori ci sono più circoscrizioni contese e si vota prima */
+const midRound=n=>n>2?4:5,midR=()=>S.midR||5;
 
 let S=null,P=null,stable=null,undo=[],acting=false,xo=null,PSEQ=0;
 /* stato della modalità online (vedi sezione "online" in fondo) */
@@ -71,7 +77,7 @@ function newGame(names,hidden){
   TERR.forEach(t=>CNAMES[t.id].forEach(n=>{const c=cfg[j++];circs.push({name:n,terr:t.id,cfg:c[0],v:[c[1],c[2],c[3]],links:[[1,1,1,1],[1,1,1,1],[1,1,1,1]],cands:[],closed:false,res:null})}));
   const players=names.map((n,i)=>({name:n,hand:deck.splice(0,START_HAND),res:{Y:1,P:1,B:1},tr:{Y:0,P:0,B:0},spent:{Y:0,P:0,B:0},tiles:[],init:0,passed:false,aside:[],used:{},org:0,i0r:0}));
   const tilesAvail={};Object.keys(TL).forEach(t=>tilesAvail[t]=t[0]==='P'&&names.length>2?2:1);
-  S={v:RULES,hidden,players,circs,deck,discard:[],market:deck.splice(0,COST.length),tilesAvail,laws:{S:0,M:0,G:0},law:'SMG'[rnd(3)],round:1,phase:'roundStart',order:shuffle(names.map((_,i)=>i)),turnPos:0,turn:null,viewer:null,log:[],noCancel:false};
+  S={v:RULES,hidden,players,circs,deck,discard:[],market:deck.splice(0,COST.length),tilesAvail,laws:{S:0,M:0,G:0},law:'SMG'[rnd(3)],round:1,phase:'roundStart',midR:midRound(players.length),order:shuffle(names.map((_,i)=>i)),turnPos:0,turn:null,viewer:null,log:[],noCancel:false};
   S.rank=S.order.slice().reverse();
   log(`Nuova partita: ${names.length} giocatori. Legge iniziale in vigore: ${LAWS[S.law]}.`);
   log(`Forza nei ballottaggi, dal più forte: ${S.rank.map(i=>pl(i).name).join(', ')}.`);
@@ -163,8 +169,8 @@ function scores(){
   const award=(t,amt)=>{const s=S.players.map((_,i)=>lockedPts(i,t)),m=Math.max(...s);if(m<=0)return;const w=s.map((v,i)=>v===m?i:-1).filter(i=>i>=0);
     if(!S.rank){w.forEach(i=>rows[i].law+=Math.floor(amt/w.length));return} // partite concluse con le regole precedenti
     rows[w.sort((a,b)=>force(a)-force(b))[0]].law+=amt};
-  if(S.law==='S'){award('A',3);award('B',3)}else award(S.law,6);
-  S.players.forEach((p,i)=>{const cnt={R:0,B:0,V:0};S.circs.forEach(c=>c.cands.forEach(k=>{if(k.pid===i)cnt[CARD[k.c].a]++}));p.aside.forEach(id=>cnt[CARD[id].a]++);rows[i].affN=Math.max(cnt.R,cnt.B,cnt.V);rows[i].aff=AFF_T(rows[i].affN);rows[i].eq=EQ_T(rows[i].minS)});
+  const B=finalB();if(S.law==='S'){award('A',B.law.S);award('B',B.law.S)}else award(S.law,B.law[S.law]);
+  S.players.forEach((p,i)=>{const cnt={R:0,B:0,V:0};S.circs.forEach(c=>c.cands.forEach(k=>{if(k.pid===i)cnt[CARD[k.c].a]++}));p.aside.forEach(id=>cnt[CARD[id].a]++);rows[i].affN=Math.max(cnt.R,cnt.B,cnt.V);rows[i].aff=B.aff(rows[i].affN);rows[i].eq=B.eq(rows[i].minS)});
   rows.forEach(r=>r.tot=r.local+r.mid+r.law+r.aff+r.eq);return rows;
 }
 const standings=()=>scores().sort((a,b)=>b.tot-a.tot||b.won-a.won||force(a.i)-force(b.i));
@@ -364,7 +370,7 @@ async function mainLoop(){
   while(true){
     if(S.phase==='roundStart'){await startRound();S.phase='turns';checkpoint();continue}
     if(S.phase==='turns'){
-      if(S.players.every(p=>p.passed)){S.turn=null;if(S.round>=ROUNDS)S.phase='final';else if(S.round===MIDR&&!S.mid)S.phase='midterm';else{S.round++;S.phase='roundStart'}checkpoint();continue}
+      if(S.players.every(p=>p.passed)){S.turn=null;if(S.round>=ROUNDS)S.phase='final';else if(S.round===midR()&&!S.mid)S.phase='midterm';else{S.round++;S.phase='roundStart'}checkpoint();continue}
       const pid=S.order[S.turnPos%NP()];
       if(pl(pid).passed){S.turnPos=(S.turnPos+1)%NP();continue}
       await playerTurn(pid);if(S.players[pid])pl(pid).seen=S.logN;S.turn=null;S.turnPos=(S.turnPos+1)%NP();checkpoint();continue;
@@ -372,7 +378,7 @@ async function mainLoop(){
     if(S.phase==='midterm'){
       // il conteggio si salva prima di mostrarlo: uscendo e riprendendo non si ripete
       if(!S.mid){S.viewer=null;S.mid=midterm();log('— Elezioni intermedie —');log(S.mid.list.length?`Intermedie: ${S.players.map((p,i)=>`${p.name} ${midPts(i)}`).join(', ')} punti.`:'Intermedie: nessuna circoscrizione aperta ha almeno 2 candidati.');checkpoint()}
-      await modal('Elezioni intermedie',midHTML(),'Continua con il round '+(MIDR+1));S.round++;S.phase='roundStart';checkpoint();continue}
+      await modal('Elezioni intermedie',midHTML(),'Continua con il round '+(S.round+1));S.round++;S.phase='roundStart';checkpoint();continue}
     if(S.phase==='final'){await finalPhase();S.phase='over';checkpoint();continue}
     if(S.phase==='over'){S.viewer=null;await modal('Risultato delle elezioni',finalHTML());while(true){const k=await ask({text:'Partita conclusa.',final:true,buttons:[{k:'show',l:'Mostra punteggi',cls:'go'},{k:'new',l:'Nuova partita'}]});if(k==='new'){if(NET.on){netRestart();return}newGameDialog();return}await modal('Risultato delle elezioni',finalHTML())}}
   }
@@ -448,7 +454,7 @@ function resHTML(i,big){const p=pl(i);return [...COLS].map(c=>{const k=`r:${i}:$
 function meHTML(i){
   const p=pl(i),act=S.turn&&S.turn.pid===i,me=S.viewer===i,locked=lockedPts(i)+midPts(i);
   const tr=[...COLS].map(c=>`<div class="trow tr-${c}"><span class="tl ${c}" title="Tracciato ${COLN[c]}"><i></i></span>${[1,2,3,4,5,6].map(s=>{const ak=(s===3||s===6)&&act?`a:${c}${s}`:'';const live=ak&&P&&P.ks.has(ak);const usedB=(s===2||s===5)&&p.used[c+s];return `<span class="sl${p.tr[c]>=s?' f '+c:''}${s===2||s===5?' bn':''}${s===3||s===6?' ac':''}${live?' pick':''}${usedB?' used':''}${fxc(`tr:${i}:${c}:${s}`)}"${live?` data-k="${ak}" tabindex="0" role="button"`:''} data-tt="slot|${c}|${s}"><em>${s}</em>${SLOTCAP[c][s]?`<small>${SLOTCAP[c][s]}</small>`:''}</span>`}).join('')}</div>`).join('');
-  const mn=Math.min(p.spent.Y,p.spent.P,p.spent.B),nx=[6,9,12,15].find(x=>x>mn);
+  const mn=Math.min(p.spent.Y,p.spent.P,p.spent.B),nx=[3,6,9,12].find(x=>x>mn);
   const aff={R:0,B:0,V:0};S.circs.forEach(c=>c.cands.forEach(k=>{if(k.pid===i)aff[CARD[k.c].a]++}));p.aside.forEach(id=>aff[CARD[id].a]++);
   const tiles=p.tiles.map(t=>`<span class="tg${p.used[t]?' usedt':''}" data-tt="tile|${t}"><b>${t}</b> ${esc(TL[t].n)}</span>`).join('');
   const hand=me?`<div class="sec"><h4>La tua mano <small>${p.hand.length} / ${HAND}</small></h4><div class="hand">${p.hand.map(h=>cardHTML(h,{k:'h:'+h})).join('')||'<small>Mano vuota: seleziona politici dal mercato.</small>'}</div>${p.aside.length?`<h4>Messi da parte <small>contano per l’affiliazione</small></h4><div class="hand">${p.aside.map(h=>cardHTML(h)).join('')}</div>`:''}</div>`:`<div class="sec"><h4>Mano <small>${p.hand.length} politici, nascosti</small></h4></div>`;
@@ -489,11 +495,11 @@ function renderView(){
    <span class="sp"></span><button class="hb" id="bRules">Regole</button>${NET.on?netHeader():'<button class="hb" id="bNew">Nuova partita</button>'}</header>
   <div class="main">
    <aside class="me" data-sk="me">${mp!=null?meHTML(mp):(S.phase==='over'?`<div class="mepan idle"><h4>Classifica finale</h4>${standings().map((x,n)=>`<div class="rk" style="--pc:${pc(x.i)}"><span class="avt"></span><b>${n+1}. ${esc(pl(x.i).name)}</b><span>${x.tot} pt</span></div>`).join('')}</div>`:`<div class="mepan idle"><h4>${S.phase==='final'?'Spoglio finale':'Inizio round'}</h4><p><small>Nessun giocatore di turno in questo momento.</small></p></div>`)}</aside>
-   <section class="board"><div class="terrs">${TERR.map(t=>{const lo=lawOn(t.id);const pts=S.players.map((p,i)=>tpts(t.id,i)?`<span class="tp" style="--pc:${pc(i)}" title="${esc(p.name)}: punti locali nel territorio">${tpts(t.id,i)}</span>`:'').join('');return `<div class="terr t${t.id}${lo?' lawon':''}"><h3>${t.n}<small>${t.k} circoscrizioni</small>${lo?`<span class="lw" title="Bonus della legge in vigore">premio legge ${S.law==='S'?3:6} pt</span>`:''}<span class="sp"></span>${pts}</h3><div class="cgrid">${S.circs.map((c,i)=>c.terr===t.id?circHTML(i,tg):'').join('')}</div></div>`}).join('')}</div>
+   <section class="board"><div class="terrs">${TERR.map(t=>{const lo=lawOn(t.id);const pts=S.players.map((p,i)=>tpts(t.id,i)?`<span class="tp" style="--pc:${pc(i)}" title="${esc(p.name)}: punti locali nel territorio">${tpts(t.id,i)}</span>`:'').join('');return `<div class="terr t${t.id}${lo?' lawon':''}"><h3>${t.n}<small>${t.k} circoscrizioni</small>${lo?`<span class="lw" title="Bonus della legge in vigore">premio legge ${finalB().law[S.law]} pt</span>`:''}<span class="sp"></span>${pts}</h3><div class="cgrid">${S.circs.map((c,i)=>c.terr===t.id?circHTML(i,tg):'').join('')}</div></div>`}).join('')}</div>
     <p class="legend"><span class="lg"><i class="lk a0 t"></i> token sul collegamento</span><span class="lg"><span class="lv a1 on mini">3</span> preferenza attuale</span><span class="lg"><span class="cms st"><i style="--pc:var(--mut)"></i></span> posizione di un candidato</span><span class="lg">${IC[0]} economia · ${IC[1]} diritti civili · ${IC[2]} politica estera</span><span class="lg"><span class="axw" style="--pc:var(--mut)"><b>A</b></span> chi vince l’asse · Σ deciso dalla distanza totale · ⚑ dalla forza</span></p></section>
    <aside class="side">
     ${S.rank?`<div class="box"><h2>Forza nei ballottaggi</h2><ol class="rkf">${S.rank.map((i,n)=>`<li class="${fxc('rank:'+i)}" style="--pc:${pc(i)}"><em>${n+1}</em>${esc(pl(i).name)}</li>`).join('')}</ol><p class="note">Decide gli assi ancora pari dopo la distanza totale, il bonus di legge e il punteggio finale in parità. Si sale con Rosa 3, Nero 3, Rete di informatori e Osservatorio elettorale.</p></div>`:''}
-    <div class="box"><h2>Elezioni intermedie</h2>${S.mid?`<ol class="rkf mid">${S.players.map((_,i)=>i).sort((a,b)=>midPts(b)-midPts(a)||force(a)-force(b)).map(i=>`<li style="--pc:${pc(i)}"><em>+${midPts(i)}</em>${esc(pl(i).name)}</li>`).join('')}</ol><p class="note">Punti già assegnati, di circoscrizione e di legge insieme.</p>`:S.round<=MIDR?`<p class="note">${S.round===MIDR?'<b>Alla fine di questo round</b>':`Alla fine del round ${MIDR}`} votano le circoscrizioni aperte con almeno 2 candidati, senza chiudersi: 2 punti per 3 assi, 1 punto per 2 assi. Legge: ${MIDLAW.S} + ${MIDLAW.S} nei territori piccoli, ${MIDLAW.M} nel medio o nel grande.</p>`:'<p class="note">In questa partita non si sono tenute.</p>'}</div>
+    <div class="box"><h2>Elezioni intermedie</h2>${S.mid?`<ol class="rkf mid">${S.players.map((_,i)=>i).sort((a,b)=>midPts(b)-midPts(a)||force(a)-force(b)).map(i=>`<li style="--pc:${pc(i)}"><em>+${midPts(i)}</em>${esc(pl(i).name)}</li>`).join('')}</ol><p class="note">Punti già assegnati, di circoscrizione e di legge insieme.</p>`:S.round<=midR()?`<p class="note">${S.round===midR()?'<b>Alla fine di questo round</b>':`Alla fine del round ${midR()}`} votano le circoscrizioni aperte con almeno 2 candidati, senza chiudersi: 2 punti per 3 assi, 1 punto per 2 assi. Legge: ${MIDLAW.S} + ${MIDLAW.S} nei territori piccoli, ${MIDLAW.M} nel medio o nel grande.</p>`:'<p class="note">In questa partita non si sono tenute.</p>'}</div>
     <div class="box"><h2>Legge elettorale</h2><div class="laws">${Object.keys(LAWS).map(l=>{const k='l:'+l;return `<div class="law${S.law===l?' on':''}${kc(k)}${fxc('law:'+l)}"${ka(k)}><div><b>${LAWS[l]}</b>${S.law===l?'<span class="tag on">in vigore</span>':''}</div><span class="lp">${pips(S.laws[l],0,'pref')}<b>${S.laws[l]}</b></span><small>${LAWD[l]}</small></div>`}).join('')}</div></div>
     <div class="box"><h2>Mercato dei politici <small>mazzo ${S.deck.length}</small></h2><p class="note">Il costo in token dipende dalla posizione. I posti svuotati restano vuoti fino a fine turno, poi le carte scorrono verso i posti economici.</p><div class="mkt">${S.market.map((id,i)=>id?cardHTML(id,{k:'m:'+i,cost:COST[i]}):`<div class="pc mkgone">Posto vuoto<small>si riempie a fine turno</small></div>`).join('')}</div></div>
     ${S.players.length>1?`<div class="box"><h2>Schieramenti</h2><div class="opps">${S.players.map((_,i)=>i).filter(i=>i!==mp).map(oppHTML).join('')}</div></div>`:''}
@@ -609,10 +615,10 @@ function rulesDialog(){
   <h3>Azioni principali</h3><ul><li><b>Influenzare l’elettorato</b>: 3 scatti di un livello, anche sullo stesso indicatore. Attraversando un collegamento con un token lo raccogli; i collegamenti svuotati restano vuoti fino al round successivo.</li><li><b>Selezionare politici</b>: prendi quante carte vuoi dal mercato pagando il costo della loro posizione (0, 1, 1, 2, 2) in token di qualunque colore. L’iniziativa si paga una volta sola per turno. I posti svuotati restano vuoti e i prezzi non cambiano; quando chiudi il turno le carte rimaste scorrono e il mercato si rifornisce dal mazzo.</li><li><b>Candidare</b>: un politico dalla mano in una circoscrizione aperta dove non hai candidati. Il politico è visibile a tutti e il suo effetto scatta subito, una sola volta: vale anche per le candidature gratuite e per le sostituzioni. Spostarlo o scambiarlo non riattiva l’effetto.</li><li><b>Azioni dei tracciati</b> (slot 3 e 6): consumano 3 o 6 token del tracciato.</li></ul>
   <h3>Azioni gratuite</h3><ul><li>Collocare token dalla riserva sui tracciati: gli slot 2 e 5 danno un bonus immediato, una volta per round per slot.</li><li>Eliminare 3 politici dalla mano per 1 iniziativa.</li><li><b>Prototipo</b>: scorrere il mercato pagando 1 token (esce la carta più economica; il posto si riempie a fine turno).</li></ul>
   <h3>Elezione di una circoscrizione</h3><ul><li>Ogni asse va a un solo giocatore. Vince il candidato più vicino al valore della circoscrizione; in parità quello con la distanza totale minore sui tre assi; se la parità resta, il giocatore con più <b>forza nei ballottaggi</b>.</li><li>Ogni asse vinto vale 1 punto: nella stessa circoscrizione possono fare punti più giocatori.</li><li>Un candidato da solo vince tutti e tre gli assi. Chi non ha candidati non prende punti.</li><li>Conquista la circoscrizione chi vince più assi, con gli stessi spareggi: conta solo per la parità nel punteggio finale.</li><li>Elezione anticipata (Giallo 6): almeno 2 candidati, si vota subito e la circoscrizione si chiude; chi la dichiara ottiene al massimo 2 punti.</li></ul>
-  <h3>Elezioni intermedie</h3><ul><li>Si tengono quando tutti hanno passato nel round ${MIDR}. Votano solo le circoscrizioni aperte con almeno 2 candidati; restano aperte e i candidati restano al loro posto.</li><li>Chi vince 3 assi prende 2 punti, chi ne vince 2 prende 1 punto, un solo asse non dà punti. Gli spareggi sono quelli normali.</li><li>Bonus della legge in vigore in quel momento: ${MIDLAW.S} + ${MIDLAW.S} nei due territori piccoli, oppure ${MIDLAW.M} nel medio o nel grande, a chi ha più punti intermedi nel territorio. In parità decide la forza nei ballottaggi.</li><li>Macchina elettorale e Leadership carismatica valgono solo all’elezione vera e propria.</li></ul>
+  <h3>Elezioni intermedie</h3><ul><li>Si tengono quando tutti hanno passato nel round 5 in due giocatori, nel round 4 in tre o quattro. Votano solo le circoscrizioni aperte con almeno 2 candidati; restano aperte e i candidati restano al loro posto.</li><li>Chi vince 3 assi prende 2 punti, chi ne vince 2 prende 1 punto, un solo asse non dà punti. Gli spareggi sono quelli normali.</li><li>Bonus della legge in vigore in quel momento: ${MIDLAW.S} + ${MIDLAW.S} nei due territori piccoli, oppure ${MIDLAW.M} nel medio o nel grande, a chi ha più punti intermedi nel territorio. In parità decide la forza nei ballottaggi.</li><li>Macchina elettorale e Leadership carismatica valgono solo all’elezione vera e propria.</li></ul>
   <h3>Forza nei ballottaggi</h3><ul><li>È una classifica senza ex aequo. All’inizio è l’inverso dell’ordine di turno del primo round: chi gioca per ultimo è il più forte.</li><li><b>Salire di 1</b> significa scambiarsi di posto con chi sta subito sopra. Chi è già primo prende invece 1 token a scelta.</li><li>Si sale con Rosa 3 (in alternativa allo spostamento), Nero 3 (insieme al Posizionamento), Rete di informatori al piazzamento e Osservatorio elettorale pagando 1 token.</li></ul>
-  <h3>Legge elettorale</h3><ul><li><b>Prototipo</b>: all’inizio è in vigore una legge a caso; una legge entra in vigore quando supera le preferenze di quella attuale (a parità resta quella in vigore).</li><li>Bonus finale: 3+3 a chi prevale nei due territori piccoli, oppure 6 nel medio o nel grande; prevale chi ha più punti locali nel territorio. In parità il bonus va per intero a chi ha più forza nei ballottaggi.</li></ul>
-  <h3>Punteggio finale</h3><ul><li>Punti locali + punti delle intermedie + bonus della legge + affiliazione (simbolo più frequente tra candidati e messi da parte: 5→1, 6→2, 7→3, 8+→4) + equilibrio (minimo dei token spesi in azioni 3 e 6 per colore: 6→1, 9→2, 12→3, 15→4).</li></ul>
+  <h3>Legge elettorale</h3><ul><li><b>Prototipo</b>: all’inizio è in vigore una legge a caso; una legge entra in vigore quando supera le preferenze di quella attuale (a parità resta quella in vigore).</li><li>Bonus finale: 4+4 a chi prevale nei due territori piccoli, oppure 8 nel medio o nel grande; prevale chi ha più punti locali nel territorio. In parità il bonus va per intero a chi ha più forza nei ballottaggi.</li></ul>
+  <h3>Punteggio finale</h3><ul><li>Punti locali + punti delle intermedie + bonus della legge + affiliazione (simbolo più frequente tra candidati e messi da parte: 4→1, 5→2, 6→3, 7→4, 8+→5) + equilibrio (minimo dei token spesi in azioni 3 e 6 per colore: 3→1, 6→2, 9→3, 12→4).</li></ul>
   <h3>Informazioni nascoste</h3><ul><li>Con “mani nascoste” attivo, a ogni cambio di giocatore compare una schermata di passaggio: solo chi è di turno vede la propria mano. I candidati sono sempre visibili a tutti.</li><li>Si parte con 1 politico in mano; <b>prototipo</b>: anche 1 token per colore. Il mercato ha 5 posti.</li></ul>
   <div class="acts"><button class="btn go" id="xClose">Chiudi</button></div></div></div>`;$('#xClose').onclick=closeX;
 }
@@ -641,9 +647,9 @@ function checkpoint(){stable=JSON.stringify(S);if(NET.on){if(NET.host)netCheckpo
 /* Porta un salvataggio in corso alle regole attuali. Le partite concluse restano com'erano. */
 function upgradeRules(){
   if((S.v||1)>=RULES||S.phase==='over')return;
-  const old=S.v||1;S.v=RULES;if(!S.rank)S.rank=S.order.slice().reverse();
+  const old=S.v||1;S.v=RULES;S.midR=old===5?5:midRound(S.players.length);if(!S.rank)S.rank=S.order.slice().reverse();
   S.circs.forEach(c=>c.cands.forEach(k=>{delete k.rev;delete k.used}));S.players.forEach(p=>{delete p.known}); // i candidati ancora coperti diventano palesi, senza attivare l'effetto
-  const t='Partita iniziata con regole precedenti: prosegue con quelle attuali. '+(old<4?'I candidati già piazzati sono ora visibili a tutti, senza attivare effetti. ':'')+'Le circoscrizioni chiuse mantengono i loro punti.'+(S.round>MIDR?' Le elezioni intermedie non si tengono, perché il loro round è già passato.':'');log(t);flash(t);
+  const t='Partita iniziata con regole precedenti: prosegue con quelle attuali. '+(old<4?'I candidati già piazzati sono ora visibili a tutti, senza attivare effetti. ':'')+'Le circoscrizioni chiuse mantengono i loro punti e i bonus finali seguono i valori nuovi.'+(!S.mid&&S.round>midR()?' Le elezioni intermedie non si tengono, perché il loro round è già passato.':'');log(t);flash(t);
 }
 function resume(json){try{S=JSON.parse(json);upgradeRules();P=null;undo=[];render();mainLoop()}catch(e){console.error(e);S=null;newGameDialog()}}
 
